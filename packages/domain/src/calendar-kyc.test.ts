@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { businessDate, weekKey } from './calendar.js';
+import { ageOn, canInvest, DEFAULT_TIER_POLICY, isAdult, tierRemainingCents } from './kyc.js';
+
+describe('calendar (Africa/Harare, UTC+2)', () => {
+  it('uses the business time zone for dates', () => {
+    expect(businessDate(new Date('2026-11-27T21:59:00Z'))).toBe('2026-11-27');
+    expect(businessDate(new Date('2026-11-27T22:00:00Z'))).toBe('2026-11-28');
+  });
+
+  it('produces ISO week keys', () => {
+    expect(weekKey(new Date('2026-11-27T07:00:00Z'))).toBe('2026-W48');
+    expect(weekKey(new Date('2026-01-01T10:00:00Z'))).toBe('2026-W01');
+    expect(weekKey(new Date('2021-01-03T10:00:00Z'))).toBe('2020-W53'); // ISO year boundary
+    expect(weekKey(new Date('2024-12-30T10:00:00Z'))).toBe('2025-W01');
+  });
+
+  it('Sunday 23:30 Harare belongs to the same ISO week as the preceding Monday', () => {
+    expect(weekKey(new Date('2026-11-29T21:30:00Z'))).toBe('2026-W48');
+    expect(weekKey(new Date('2026-11-29T22:30:00Z'))).toBe('2026-W49'); // Monday 00:30 Harare
+  });
+
+  it('supports other zones and rejects invalid dates', () => {
+    expect(businessDate(new Date('2026-11-27T23:00:00Z'), 'UTC')).toBe('2026-11-27');
+    expect(() => weekKey(new Date('nope'))).toThrow();
+  });
+});
+
+describe('KYC tiers', () => {
+  it('tier 0 cannot invest; tiers 1 and 2 can', () => {
+    expect(canInvest(0)).toBe(false);
+    expect(canInvest(1)).toBe(true);
+    expect(canInvest(2)).toBe(true);
+  });
+
+  it('respects a configured minimum tier', () => {
+    expect(canInvest(1, { ...DEFAULT_TIER_POLICY, minInvestTier: 2 })).toBe(false);
+  });
+
+  it('computes remaining monthly allowance, never negative', () => {
+    expect(tierRemainingCents(1, 2500n)).toBe(7500n);
+    expect(tierRemainingCents(1, 12_000n)).toBe(0n);
+    expect(tierRemainingCents(2, 0n)).toBe(100_000n);
+    expect(tierRemainingCents(0, 0n)).toBe(0n);
+  });
+});
+
+describe('age checks (18+)', () => {
+  it('computes whole years, honouring birthdays', () => {
+    expect(ageOn('2008-11-29', '2026-11-29')).toBe(18);
+    expect(ageOn('2008-11-30', '2026-11-29')).toBe(17);
+    expect(ageOn('2008-12-01', '2026-11-29')).toBe(17);
+    expect(ageOn('2008-10-30', '2026-11-29')).toBe(18);
+  });
+  it('rejects under-18s', () => {
+    expect(isAdult('2008-11-29', '2026-11-29')).toBe(true);
+    expect(isAdult('2008-11-30', '2026-11-29')).toBe(false);
+  });
+  it('rejects malformed dates', () => {
+    expect(() => ageOn('29/11/2008', '2026-11-29')).toThrow();
+    expect(() => ageOn('2008-11-29', 'today')).toThrow();
+  });
+});
