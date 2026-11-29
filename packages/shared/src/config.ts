@@ -23,6 +23,17 @@ export const envSchema = z
     REFRESH_TOKEN_TTL: z.string().default('30d'),
     OTP_TTL_SECONDS: intFromEnv(30).default(300),
     PIN_MAX_ATTEMPTS: intFromEnv(1).default(5),
+    PIN_TOKEN_TTL_SECONDS: intFromEnv(30).default(300),
+    OTP_MAX_VERIFY_ATTEMPTS: intFromEnv(1).default(5),
+    OTP_REQUESTS_PER_WINDOW: intFromEnv(1).default(3),
+    OTP_REQUEST_WINDOW_SECONDS: intFromEnv(60).default(900),
+    OTP_IP_REQUESTS_PER_WINDOW: intFromEnv(1).default(20),
+    DEFAULT_PHONE_REGION: z.string().length(2).default('ZW'),
+
+    // Current published consent document versions. Users must accept these exact versions.
+    TERMS_VERSION: z.string().min(1).default('2026-11-v1'),
+    RISK_DISCLOSURE_VERSION: z.string().min(1).default('2026-11-v1'),
+    DATA_CONSENT_VERSION: z.string().min(1).default('2026-11-v1'),
 
     DATA_ENCRYPTION_KEY: z.string().min(8),
 
@@ -47,6 +58,13 @@ export const envSchema = z
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;
+    if (Buffer.from(env.DATA_ENCRYPTION_KEY, 'base64').length !== 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATA_ENCRYPTION_KEY'],
+        message: 'must be 32 bytes, base64-encoded, in production',
+      });
+    }
     for (const key of [
       'JWT_ACCESS_SECRET',
       'JWT_REFRESH_SECRET',

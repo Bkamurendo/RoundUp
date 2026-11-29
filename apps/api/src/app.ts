@@ -1,0 +1,35 @@
+import 'reflect-metadata';
+import type { INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
+import type { AppConfig } from '@roundup/shared';
+import { AppModule } from './app.module.js';
+import { HttpExceptionFilter } from './common/http-exception.filter.js';
+
+/** Apply global settings shared by the server, tests and the OpenAPI generator. */
+export function configureApp(app: INestApplication): void {
+  app.setGlobalPrefix('v1');
+  app.useGlobalFilters(new HttpExceptionFilter());
+  app.enableShutdownHooks();
+}
+
+export async function createApp(config?: AppConfig): Promise<NestExpressApplication> {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), {
+    logger: ['error', 'warn', 'log'],
+  });
+  app.set('trust proxy', 'loopback');
+  configureApp(app);
+  return app;
+}
+
+export function buildOpenApi(app: INestApplication, appName: string): OpenAPIObject {
+  const doc = new DocumentBuilder()
+    .setTitle(`${appName} API`)
+    .setDescription('Round-up investing platform API (v1). Amounts are integer US cents.')
+    .setVersion('1')
+    .addBearerAuth()
+    .addApiKey({ type: 'apiKey', in: 'header', name: 'X-PIN-Token' }, 'pin-token')
+    .build();
+  return SwaggerModule.createDocument(app, doc);
+}

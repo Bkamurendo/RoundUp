@@ -58,3 +58,9 @@ AML alerts, audit log, tickets, employers/invites. Every admin write is audited.
 
 ## Employer (`/employer/v1`)
 Invite staff (CSV/phones), list invites, aggregate stats only.
+
+## Generated reference
+
+The authoritative, code-generated OpenAPI document is `docs/openapi.json`
+(`pnpm --filter @roundup/api openapi`; CI fails if it is stale). In non-production
+environments the API also serves Swagger UI at `/docs`.

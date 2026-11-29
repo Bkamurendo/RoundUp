@@ -48,3 +48,40 @@ product/compliance owner to confirm.
 16. **Minimum investing tier is configurable** (`minInvestTier`, default 1). The PRD says "APPROVED
     (or the configured lower tier allows it)"; the tier table says tier 1 can invest.
 17. **Business week = ISO week in Africa/Harare** (`2026-W48`), used as `SweepBatch.week_key`.
+
+## 2026-11-29 — M2
+
+18. **Prisma 7.10** (the npm `latest` tag points at an 8.0 release candidate) with the
+    `@prisma/adapter-pg` driver adapter. The generated client lives in `apps/api/src/generated`
+    (git-ignored; `postinstall` regenerates it).
+19. **Ledger and audit invariants are also enforced in the database:** a `DEFERRABLE INITIALLY
+DEFERRED` constraint trigger rejects any transaction leaving a journal unbalanced per asset;
+    triggers make `journal_entries` and `audit_logs` append-only; entry asset must match the
+    account asset. Revoking UPDATE/DELETE grants from the app DB role is a deployment task (M10).
+20. **Sign-up happens at OTP verification:** the first verified phone creates the user (KYC tier 0)
+    and default round-up settings. Same response for registered and unknown numbers.
+21. **OTP:** 6 digits, keyed-hash stored in Redis only (TTL 5 min), single use, 5 wrong attempts
+    invalidate it, 3 requests / 15 min per phone and 20 per IP (configurable).
+22. **Refresh tokens are opaque random values**, stored hashed, bound to the device that signed in,
+    rotated on every use. Re-use of a rotated token revokes the whole token family and is audited.
+    A sign-in from a new device sends a security SMS.
+23. **PIN:** argon2id; repeated/sequential PINs rejected; 5 consecutive failures lock the PIN
+    (SMS + audit). Unlocking is a recovery/ops flow, not built yet. **[confirm]** recovery method
+    (e.g. OTP + KYC re-check).
+24. **X-PIN-Token** is a 5-minute JWT, reusable within its lifetime. **[confirm]** whether each
+    sensitive action should require a fresh PIN (single-use token).
+25. **Consents:** current document versions come from env (`TERMS_VERSION`, …); only the current
+    version can be accepted; re-accepting is a no-op; publishing a new version makes `/me` report
+    the consent as out of date.
+26. **Field encryption:** AES-256-GCM with HKDF-derived sub-keys; phone lookup via HMAC-SHA256.
+    Outside production a placeholder `DATA_ENCRYPTION_KEY` is stretched with SHA-256; production
+    requires a real 32-byte base64 key.
+27. **Validation and OpenAPI from the same zod schemas** (`packages/shared/src/api.ts`); request
+    bodies in OpenAPI come from `z.toJSONSchema`. `docs/openapi.json` is committed and CI fails if
+    it is stale.
+28. **NotificationAdapter + mock pulled forward from M3**, because OTP sign-up needs SMS.
+29. **API dev server uses the Nest CLI (tsc)**, not tsx: esbuild doesn't emit decorator
+    metadata, which Nest's dependency injection needs.
+30. **API tests use a real Postgres + Redis:** `TEST_DATABASE_URL`/`TEST_REDIS_URL` (CI service
+    containers), else Testcontainers, else local `roundup_test` / Redis db 15. Schema is reset
+    and migrated each run.

@@ -1,0 +1,131 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { inject } from 'vitest';
+import { PrismaClient } from '../src/generated/prisma/client.js';
+
+/** Database-level guarantees from the migration (defence in depth behind the domain layer). */
+describe('database invariants', () => {
+  let db: PrismaClient;
+  let userAcct: string;
+  let contraAcct: string;
+  let unitsAcct: string;
+
+  beforeAll(async () => {
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString: inject('databaseUrl') }) });
+    const ownerId = randomUUID();
+    userAcct = (
+      await db.ledgerAccount.create({
+        data: { ownerType: 'USER', ownerId, code: 'PENDING_ROUNDUPS', asset: 'USD_CENTS' },
+      })
+    ).id;
+    unitsAcct = (
+      await db.ledgerAccount.create({
+        data: { ownerType: 'USER', ownerId, code: 'FUND_UNITS_HELD', asset: 'FUND_UNITS' },
+      })
+    ).id;
+    contraAcct = (
+      await db.ledgerAccount.upsert({
+        where: { id: '00000000-0000-0000-0000-000000000001' },
+        update: {},
+        create: {
+          id: '00000000-0000-0000-0000-000000000001',
+          ownerType: 'SYSTEM',
+          code: 'TEST_CONTRA',
+          asset: 'USD_CENTS',
+        },
+      })
+    ).id;
+  });
+  afterAll(() => db.$disconnect());
+
+  const entry = (
+    journalId: string,
+    accountId: string,
+    amount: bigint,
+    asset: 'USD_CENTS' | 'FUND_UNITS' = 'USD_CENTS',
+  ) => ({
+    journalId,
+    accountId,
+    amount,
+    asset,
+    refType: 'TEST',
+    refId: journalId,
+  });
+
+  it('accepts a balanced journal', async () => {
+    const j = randomUUID();
+    await db.$transaction([
+      db.journalEntry.create({ data: entry(j, userAcct, 40n) }),
+      db.journalEntry.create({ data: entry(j, contraAcct, -40n) }),
+    ]);
+    expect(await db.journalEntry.count({ where: { journalId: j } })).toBe(2);
+  });
+
+  it('rejects an unbalanced journal at commit', async () => {
+    const j = randomUUID();
+    await expect(
+      db.$transaction([
+        db.journalEntry.create({ data: entry(j, userAcct, 40n) }),
+        db.journalEntry.create({ data: entry(j, contraAcct, -39n) }),
+      ]),
+    ).rejects.toThrow(/unbalanced/);
+    expect(await db.journalEntry.count({ where: { journalId: j } })).toBe(0);
+  });
+
+  it('rejects entries whose asset does not match the account', async () => {
+    await expect(
+      db.journalEntry.create({ data: entry(randomUUID(), unitsAcct, 5n, 'USD_CENTS') }),
+    ).rejects.toThrow(/does not match/);
+  });
+
+  it('rejects zero-amount entries', async () => {
+    const j = randomUUID();
+    await expect(
+      db.$transaction([db.journalEntry.create({ data: entry(j, userAcct, 0n) })]),
+    ).rejects.toThrow();
+  });
+
+  it('journal entries are append-only', async () => {
+    const j = randomUUID();
+    await db.$transaction([
+      db.journalEntry.create({ data: entry(j, userAcct, 7n) }),
+      db.journalEntry.create({ data: entry(j, contraAcct, -7n) }),
+    ]);
+    await expect(
+      db.journalEntry.updateMany({ where: { journalId: j }, data: { amount: 8n } }),
+    ).rejects.toThrow(/append-only/);
+    await expect(db.journalEntry.deleteMany({ where: { journalId: j } })).rejects.toThrow(
+      /append-only/,
+    );
+  });
+
+  it('the audit log is append-only', async () => {
+    const a = await db.auditLog.create({
+      data: { actorType: 'SYSTEM', action: 'TEST', entity: 'Test' },
+    });
+    await expect(
+      db.auditLog.update({ where: { id: a.id }, data: { action: 'TAMPERED' } }),
+    ).rejects.toThrow(/append-only/);
+    await expect(db.auditLog.delete({ where: { id: a.id } })).rejects.toThrow(/append-only/);
+  });
+
+  it('enforces one system account per code (NULL owner)', async () => {
+    await db.ledgerAccount.create({
+      data: { ownerType: 'SYSTEM', code: 'UNIQ_TEST', asset: 'USD_CENTS' },
+    });
+    await expect(
+      db.ledgerAccount.create({
+        data: { ownerType: 'SYSTEM', code: 'UNIQ_TEST', asset: 'USD_CENTS' },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('rejects user accounts without an owner', async () => {
+    await expect(
+      db.ledgerAccount.create({
+        data: { ownerType: 'USER', code: 'PENDING_ROUNDUPS', asset: 'USD_CENTS' },
+      }),
+    ).rejects.toThrow();
+  });
+});

@@ -5,3 +5,7 @@ onlyBuiltDependencies:
   - '@swc/core'
   - esbuild
   - sharp
+  - '@prisma/engines'
+  - prisma
+ignoredBuiltDependencies:
+  - '@scarf/scarf'

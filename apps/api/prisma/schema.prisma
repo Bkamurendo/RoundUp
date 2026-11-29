@@ -1,0 +1,623 @@
+// Data model — see docs/DATA_MODEL.md.
+// Money: integer US cents (BigInt, *_cents). Units: numeric(24,6). Prices: numeric(24,8).
+// Timestamps: timestamptz (UTC). Encrypted fields hold AES-256-GCM ciphertext ("enc:v1:...").
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- Enums ----------
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum ConsentType {
+  TERMS
+  RISK
+  DATA
+  TXN_READ
+  DEBIT_MANDATE
+}
+
+enum KycStatus {
+  NOT_STARTED
+  SUBMITTED
+  APPROVED
+  REJECTED
+  NEEDS_REVIEW
+}
+
+enum SourceType {
+  WALLET
+  BANK
+}
+
+enum SourceStatus {
+  PENDING_CONSENT
+  ACTIVE
+  REVOKED
+}
+
+enum RoundUpStatus {
+  PENDING
+  SWEPT
+  CANCELLED
+  ROLLED_OVER
+}
+
+enum SweepBatchStatus {
+  OPEN
+  DEBITING
+  ORDERING
+  ALLOCATED
+  CLOSED
+}
+
+enum DebitInstructionStatus {
+  PENDING
+  SENT
+  SUCCEEDED
+  FAILED
+  RETRY_SCHEDULED
+  ROLLED_OVER
+}
+
+enum FundOrderType {
+  SUBSCRIPTION
+  REDEMPTION
+}
+
+enum FundOrderStatus {
+  CREATED
+  SUBMITTED
+  CONFIRMED
+  REJECTED
+}
+
+enum WithdrawalStatus {
+  REQUESTED
+  ORDER_SUBMITTED
+  UNITS_REDEEMED
+  PAID
+  FAILED
+}
+
+enum NotificationChannel {
+  SMS
+  PUSH
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum AmlAlertStatus {
+  OPEN
+  ESCALATED
+  DISMISSED
+  REPORTED
+}
+
+enum ActorType {
+  USER
+  ADMIN
+  SYSTEM
+}
+
+enum LedgerOwnerType {
+  USER
+  SYSTEM
+}
+
+enum LedgerAsset {
+  USD_CENTS
+  FUND_UNITS
+}
+
+enum InviteStatus {
+  INVITED
+  ACCEPTED
+  EXPIRED
+  REVOKED
+}
+
+// ---------- Users, auth, consent ----------
+
+model User {
+  id                String     @id @default(uuid()) @db.Uuid
+  /// Encrypted E.164 phone number.
+  phoneEnc          String     @map("phone_enc")
+  /// HMAC-SHA256 of the normalised phone, for lookup without decrypting.
+  phoneHash         String     @unique @map("phone_hash")
+  name              String?
+  dob               DateTime?  @db.Date
+  status            UserStatus @default(ACTIVE)
+  kycTier           Int        @default(0) @map("kyc_tier") @db.SmallInt
+  pinHash           String?    @map("pin_hash")
+  pinFailedAttempts Int        @default(0) @map("pin_failed_attempts")
+  pinLockedAt       DateTime?  @map("pin_locked_at") @db.Timestamptz
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  devices           Device[]
+  refreshTokens     RefreshToken[]
+  consents          Consent[]
+  kycCases          KycCase[]
+  paymentSources    PaymentSource[]
+  roundUpSettings   RoundUpSettings?
+  roundUps          RoundUp[]
+  debitInstructions DebitInstruction[]
+  unitAllocations   UnitAllocation[]
+  withdrawals       Withdrawal[]
+  goals             Goal[]
+  notifications     Notification[]
+  supportTickets    SupportTicket[]
+  amlAlerts         AmlAlert[]
+
+  @@map("users")
+}
+
+model Device {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  /// Client-generated stable device identifier.
+  deviceKey   String   @map("device_key")
+  label       String?
+  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+
+  user          User           @relation(fields: [userId], references: [id])
+  refreshTokens RefreshToken[]
+
+  @@unique([userId, deviceKey])
+  @@map("devices")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  deviceId  String    @map("device_id") @db.Uuid
+  /// Rotation family; reuse of a rotated token revokes the whole family.
+  familyId  String    @map("family_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  rotatedAt DateTime? @map("rotated_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user   User   @relation(fields: [userId], references: [id])
+  device Device @relation(fields: [deviceId], references: [id])
+
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model Consent {
+  id         String      @id @default(uuid()) @db.Uuid
+  userId     String      @map("user_id") @db.Uuid
+  type       ConsentType
+  version    String
+  partnerRef String?     @map("partner_ref")
+  grantedAt  DateTime    @default(now()) @map("granted_at") @db.Timestamptz
+  revokedAt  DateTime?   @map("revoked_at") @db.Timestamptz
+
+  user           User            @relation(fields: [userId], references: [id])
+  sourcesConsent PaymentSource[] @relation("SourceConsent")
+  sourcesMandate PaymentSource[] @relation("SourceMandate")
+
+  @@index([userId, type])
+  @@map("consents")
+}
+
+model KycCase {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  status        KycStatus @default(NOT_STARTED)
+  providerRef   String?   @map("provider_ref")
+  /// Encrypted national ID number.
+  idNumberEnc   String?   @map("id_number_enc")
+  /// Encrypted document references (ID image, selfie).
+  idImageRefEnc String?   @map("id_image_ref_enc")
+  selfieRefEnc  String?   @map("selfie_ref_enc")
+  resultReason  String?   @map("result_reason")
+  reviewedBy    String?   @map("reviewed_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("kyc_cases")
+}
+
+// ---------- Sources and round-ups ----------
+
+model PaymentSource {
+  id            String       @id @default(uuid()) @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  type          SourceType
+  /// ECOCASH | ONEMONEY | INNBUCKS | BANK_X | MOCK — open set, configured per adapter.
+  provider      String
+  partnerRef    String?      @map("partner_ref")
+  maskedAccount String       @map("masked_account")
+  currency      String       @default("USD")
+  consentId     String?      @map("consent_id") @db.Uuid
+  mandateId     String?      @map("mandate_id") @db.Uuid
+  status        SourceStatus @default(PENDING_CONSENT)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  user              User                      @relation(fields: [userId], references: [id])
+  consent           Consent?                  @relation("SourceConsent", fields: [consentId], references: [id])
+  mandate           Consent?                  @relation("SourceMandate", fields: [mandateId], references: [id])
+  events            PartnerTransactionEvent[]
+  roundUps          RoundUp[]
+  debitInstructions DebitInstruction[]
+  withdrawals       Withdrawal[]
+
+  @@unique([provider, partnerRef])
+  @@index([userId, status])
+  @@map("payment_sources")
+}
+
+model RoundUpSettings {
+  userId         String   @id @map("user_id") @db.Uuid
+  multiplier     Int      @default(1) @db.SmallInt
+  weeklyCapCents BigInt   @default(2000) @map("weekly_cap_cents")
+  topupCents     BigInt   @default(0) @map("topup_cents")
+  paused         Boolean  @default(false)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("roundup_settings")
+}
+
+model PartnerTransactionEvent {
+  id             String    @id @default(uuid()) @db.Uuid
+  partner        String
+  partnerEventId String    @map("partner_event_id")
+  sourceId       String?   @map("source_id") @db.Uuid
+  raw            Json
+  receivedAt     DateTime  @default(now()) @map("received_at") @db.Timestamptz
+  processedAt    DateTime? @map("processed_at") @db.Timestamptz
+
+  source  PaymentSource? @relation(fields: [sourceId], references: [id])
+  roundUp RoundUp?
+
+  @@unique([partner, partnerEventId])
+  @@map("partner_transaction_events")
+}
+
+model RoundUp {
+  id             String        @id @default(uuid()) @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  sourceId       String        @map("source_id") @db.Uuid
+  txnEventId     String        @unique @map("txn_event_id") @db.Uuid
+  txnAmountCents BigInt        @map("txn_amount_cents")
+  roundupCents   BigInt        @map("roundup_cents")
+  multiplier     Int           @db.SmallInt
+  weekKey        String        @map("week_key")
+  status         RoundUpStatus @default(PENDING)
+  sweepBatchId   String?       @map("sweep_batch_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  user       User                    @relation(fields: [userId], references: [id])
+  source     PaymentSource           @relation(fields: [sourceId], references: [id])
+  txnEvent   PartnerTransactionEvent @relation(fields: [txnEventId], references: [id])
+  sweepBatch SweepBatch?             @relation(fields: [sweepBatchId], references: [id])
+
+  @@index([userId, status])
+  @@index([userId, weekKey])
+  @@map("roundups")
+}
+
+// ---------- Sweeps and fund ----------
+
+model SweepBatch {
+  id           String           @id @default(uuid()) @db.Uuid
+  weekKey      String           @unique @map("week_key")
+  status       SweepBatchStatus @default(OPEN)
+  scheduledFor DateTime         @map("scheduled_for") @db.Timestamptz
+  /// Aggregates (cents as strings), e.g. { debitedCents, failedCount }.
+  totals       Json             @default("{}")
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  roundUps          RoundUp[]
+  debitInstructions DebitInstruction[]
+  fundOrders        FundOrder[]
+
+  @@map("sweep_batches")
+}
+
+model DebitInstruction {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  batchId             String                 @map("batch_id") @db.Uuid
+  userId              String                 @map("user_id") @db.Uuid
+  sourceId            String                 @map("source_id") @db.Uuid
+  amountCents         BigInt                 @map("amount_cents")
+  roundupPortionCents BigInt                 @map("roundup_portion_cents")
+  idempotencyKey      String                 @unique @map("idempotency_key")
+  status              DebitInstructionStatus @default(PENDING)
+  partnerRef          String?                @map("partner_ref")
+  failureReason       String?                @map("failure_reason")
+  attempts            Int                    @default(0)
+  retryAt             DateTime?              @map("retry_at") @db.Timestamptz
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  batch  SweepBatch    @relation(fields: [batchId], references: [id])
+  user   User          @relation(fields: [userId], references: [id])
+  source PaymentSource @relation(fields: [sourceId], references: [id])
+
+  @@unique([batchId, userId])
+  @@index([batchId, status])
+  @@map("debit_instructions")
+}
+
+model Fund {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  manager   String
+  licenceNo String   @map("licence_no")
+  custodian String
+  currency  String   @default("USD")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  prices FundPrice[]
+  orders FundOrder[]
+
+  @@map("funds")
+}
+
+model FundPrice {
+  fundId       String   @map("fund_id") @db.Uuid
+  priceDate    DateTime @map("price_date") @db.Date
+  pricePerUnit Decimal  @map("price_per_unit") @db.Decimal(24, 8)
+  source       String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  fund Fund @relation(fields: [fundId], references: [id])
+
+  @@id([fundId, priceDate])
+  @@map("fund_prices")
+}
+
+model FundOrder {
+  id             String          @id @default(uuid()) @db.Uuid
+  fundId         String          @map("fund_id") @db.Uuid
+  sweepBatchId   String?         @map("sweep_batch_id") @db.Uuid
+  type           FundOrderType
+  amountCents    BigInt          @map("amount_cents")
+  units          Decimal?        @db.Decimal(24, 6)
+  price          Decimal?        @db.Decimal(24, 8)
+  status         FundOrderStatus @default(CREATED)
+  partnerRef     String?         @map("partner_ref")
+  idempotencyKey String          @unique @map("idempotency_key")
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  fund        Fund             @relation(fields: [fundId], references: [id])
+  sweepBatch  SweepBatch?      @relation(fields: [sweepBatchId], references: [id])
+  allocations UnitAllocation[]
+  withdrawal  Withdrawal?
+
+  @@map("fund_orders")
+}
+
+model UnitAllocation {
+  id          String   @id @default(uuid()) @db.Uuid
+  fundOrderId String   @map("fund_order_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  amountCents BigInt   @map("amount_cents")
+  units       Decimal  @db.Decimal(24, 6)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  fundOrder FundOrder @relation(fields: [fundOrderId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@unique([fundOrderId, userId])
+  @@map("unit_allocations")
+}
+
+model Withdrawal {
+  id                  String           @id @default(uuid()) @db.Uuid
+  userId              String           @map("user_id") @db.Uuid
+  destinationSourceId String           @map("destination_source_id") @db.Uuid
+  amountCents         BigInt           @map("amount_cents")
+  units               Decimal?         @db.Decimal(24, 6)
+  status              WithdrawalStatus @default(REQUESTED)
+  fundOrderId         String?          @unique @map("fund_order_id") @db.Uuid
+  idempotencyKey      String           @unique @map("idempotency_key")
+  failureReason       String?          @map("failure_reason")
+  paidAt              DateTime?        @map("paid_at") @db.Timestamptz
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  user        User          @relation(fields: [userId], references: [id])
+  destination PaymentSource @relation(fields: [destinationSourceId], references: [id])
+  fundOrder   FundOrder?    @relation(fields: [fundOrderId], references: [id])
+
+  @@index([userId, status])
+  @@map("withdrawals")
+}
+
+// ---------- Ledger (double-entry; balances are derived, never stored) ----------
+
+model LedgerAccount {
+  id        String          @id @default(uuid()) @db.Uuid
+  ownerType LedgerOwnerType @map("owner_type")
+  /// Null for system accounts.
+  ownerId   String?         @map("owner_id") @db.Uuid
+  code      String
+  asset     LedgerAsset
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  entries JournalEntry[]
+
+  // Uniqueness of (owner_type, owner_id, code) incl. NULL owner is enforced in SQL (see migration).
+  @@map("ledger_accounts")
+}
+
+model JournalEntry {
+  id        String      @id @default(uuid()) @db.Uuid
+  journalId String      @map("journal_id") @db.Uuid
+  accountId String      @map("account_id") @db.Uuid
+  /// Signed; cents for USD_CENTS, micro-units for FUND_UNITS (exact integers).
+  amount    BigInt
+  asset     LedgerAsset
+  refType   String      @map("ref_type")
+  refId     String      @map("ref_id")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  account LedgerAccount @relation(fields: [accountId], references: [id])
+
+  @@index([journalId])
+  @@index([accountId])
+  @@index([refType, refId])
+  @@map("journal_entries")
+}
+
+// ---------- Engagement, support, compliance ----------
+
+model Goal {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  name        String
+  targetCents BigInt   @map("target_cents")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("goals")
+}
+
+model Notification {
+  id        String              @id @default(uuid()) @db.Uuid
+  userId    String?             @map("user_id") @db.Uuid
+  channel   NotificationChannel
+  template  String
+  status    NotificationStatus  @default(QUEUED)
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  sentAt    DateTime?           @map("sent_at") @db.Timestamptz
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("notifications")
+}
+
+model SupportTicket {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  category        String
+  message         String
+  status          TicketStatus @default(OPEN)
+  openedAt        DateTime     @default(now()) @map("opened_at") @db.Timestamptz
+  firstResponseAt DateTime?    @map("first_response_at") @db.Timestamptz
+  resolvedAt      DateTime?    @map("resolved_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([status])
+  @@map("support_tickets")
+}
+
+model AmlAlert {
+  id         String         @id @default(uuid()) @db.Uuid
+  userId     String         @map("user_id") @db.Uuid
+  rule       String
+  details    Json
+  status     AmlAlertStatus @default(OPEN)
+  reviewedBy String?        @map("reviewed_by")
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([status])
+  @@map("aml_alerts")
+}
+
+/// Append-only: UPDATE/DELETE are rejected by a trigger (see migration).
+model AuditLog {
+  id        BigInt    @id @default(autoincrement())
+  actorType ActorType @map("actor_type")
+  actorId   String?   @map("actor_id")
+  action    String
+  entity    String
+  entityId  String?   @map("entity_id")
+  before    Json?
+  after     Json?
+  ip        String?
+  at        DateTime  @default(now()) @db.Timestamptz
+
+  @@index([entity, entityId])
+  @@index([actorType, actorId])
+  @@index([at])
+  @@map("audit_logs")
+}
+
+// ---------- Employer pilot ----------
+
+model Employer {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  admins  EmployerAdmin[]
+  invites EmployerInvite[]
+
+  @@map("employers")
+}
+
+model EmployerAdmin {
+  id         String   @id @default(uuid()) @db.Uuid
+  employerId String   @map("employer_id") @db.Uuid
+  email      String   @unique
+  name       String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  employer Employer @relation(fields: [employerId], references: [id])
+
+  @@map("employer_admins")
+}
+
+model EmployerInvite {
+  id         String       @id @default(uuid()) @db.Uuid
+  employerId String       @map("employer_id") @db.Uuid
+  inviteCode String       @unique @map("invite_code")
+  phoneHash  String       @map("phone_hash")
+  status     InviteStatus @default(INVITED)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  acceptedAt DateTime?    @map("accepted_at") @db.Timestamptz
+
+  employer Employer @relation(fields: [employerId], references: [id])
+
+  @@unique([employerId, phoneHash])
+  @@map("employer_invites")
+}

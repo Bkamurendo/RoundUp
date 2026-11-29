@@ -34,7 +34,38 @@ Tests: 133 domain tests, coverage 100% lines / 99.5% branches. They include ever
 example, and fast-check properties: random journals always sum to 0; allocations always sum
 exactly to units issued; redemption never under-pays.
 
+## M2 — Database and API skeleton ✅ (2026-11-29)
+
+- **Prisma schema** for every entity in DATA_MODEL.md (users, devices, refresh tokens, consents,
+  KYC, sources, round-ups, sweeps, debit instructions, fund/prices/orders, allocations,
+  withdrawals, ledger, goals, notifications, tickets, AML, audit, employers). Initial migration
+  committed, with hand-written DB constraints: balanced journals checked at commit, append-only
+  ledger and audit log, asset and amount checks.
+- **Seed** (`pnpm db:seed`, idempotent): mock fund, 30 days of prices, system ledger accounts, three
+  test users with fictional numbers, and no PINs.
+- **Auth:** `POST /v1/auth/otp/request`, `/otp/verify` (sign-up/sign-in), `/refresh`, `/pin`,
+  `/pin/verify`. Rate limits, single-use OTPs, device-bound rotating refresh tokens with reuse
+  detection, argon2id PINs with lock after 5 failures, new-device and PIN-lock SMS alerts.
+- **Users/consents:** `GET /v1/me` (masked phone, tier, limits, consent status) and
+  `POST /v1/me/consents` (current versions only, idempotent).
+- **Audit log:** sign-up, sign-in, PIN set/lock, consent grants, refresh-token reuse. Entries pass
+  through `redact()`, so no PINs, OTPs, tokens or full phone numbers are stored.
+- **Personal data:** phone encrypted at rest (AES-256-GCM) with an HMAC lookup hash.
+- **OpenAPI:** Swagger UI at `/docs` (non-production); `docs/openapi.json` generated from code and
+  checked in CI.
+- Errors use `{ error: { code, message } }` throughout.
+
+Tests: API 58 (5 files, real Postgres + Redis), shared 10, adapters 3, plus the existing domain
+suite. The M2 acceptance test (`apps/api/test/onboarding.int.test.ts`) signs up via OTP, sets a
+PIN, accepts consents, and checks that audit entries were written without secrets.
+
+Known gaps:
+
+- In local dev, OTPs go to the in-memory mock SMS adapter and can't be read yet. The
+  mock-partners SMS inbox arrives in M3; until then sign-up is exercised by the tests.
+- PIN unlock/recovery and PIN change are not built (see DECISIONS #23).
+
 ### Open items for the product owner
 
 - M5's "example week (US$3.55)" isn't defined in the PRD; please supply the transactions.
-- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15).
+- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24).
