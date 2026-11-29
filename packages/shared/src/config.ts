@@ -1,0 +1,85 @@
+import { z } from 'zod';
+
+const intFromEnv = (min = 0) => z.coerce.number().int().min(min);
+const boolFromEnv = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
+const adapterChoice = z.string().min(1).default('mock');
+const placeholder = 'change-me';
+
+/** Environment schema. Mirrors `.env.example`; validated at process start. */
+export const envSchema = z
+  .object({
+    APP_NAME: z.string().min(1),
+    NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
+    TZ_BUSINESS: z.string().default('Africa/Harare'),
+    API_PORT: intFromEnv(1).default(4000),
+    ADMIN_PORT: intFromEnv(1).default(3000),
+
+    DATABASE_URL: z.url(),
+    REDIS_URL: z.url(),
+
+    JWT_ACCESS_SECRET: z.string().min(8),
+    JWT_REFRESH_SECRET: z.string().min(8),
+    ACCESS_TOKEN_TTL: z.string().default('15m'),
+    REFRESH_TOKEN_TTL: z.string().default('30d'),
+    OTP_TTL_SECONDS: intFromEnv(30).default(300),
+    PIN_MAX_ATTEMPTS: intFromEnv(1).default(5),
+
+    DATA_ENCRYPTION_KEY: z.string().min(8),
+
+    WALLET_ADAPTER: adapterChoice,
+    FUND_ADAPTER: adapterChoice,
+    KYC_ADAPTER: adapterChoice,
+    NOTIFICATION_ADAPTER: adapterChoice,
+    MOCK_PARTNERS_URL: z.url().default('http://localhost:4100'),
+    WEBHOOK_SHARED_SECRET: z.string().min(8),
+
+    SWEEP_CRON: z.string().default('0 9 * * 5'),
+    MIN_SWEEP_CENTS: intFromEnv(1).default(100),
+    DEFAULT_WEEKLY_CAP_CENTS: intFromEnv(0).default(2000),
+    MAX_MULTIPLIER: intFromEnv(1).default(5),
+    DEBIT_RETRY_HOURS: intFromEnv(1).default(24),
+    // OPEN-QUESTION: Q5 — ZiG handling. Safe default: ignore ZiG transactions.
+    ACCEPT_ZWG_TRANSACTIONS: boolFromEnv.default(false),
+
+    // OPEN-QUESTION: Q7 — exact tier limits. Defaults from COMPLIANCE_SECURITY.md.
+    TIER1_MONTHLY_LIMIT_CENTS: intFromEnv(0).default(10000),
+    TIER2_MONTHLY_LIMIT_CENTS: intFromEnv(0).default(100000),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+    for (const key of [
+      'JWT_ACCESS_SECRET',
+      'JWT_REFRESH_SECRET',
+      'DATA_ENCRYPTION_KEY',
+      'WEBHOOK_SHARED_SECRET',
+    ] as const) {
+      if (env[key].startsWith(placeholder)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'placeholder secret not allowed in production',
+        });
+      }
+    }
+  });
+
+export type AppConfig = z.infer<typeof envSchema>;
+
+export class ConfigError extends Error {
+  constructor(public readonly issues: string[]) {
+    super(`Invalid configuration:\n  - ${issues.join('\n  - ')}`);
+    this.name = 'ConfigError';
+  }
+}
+
+/**
+ * Parse and validate configuration. Error messages name the variable only — never its value,
+ * so secrets cannot leak into logs.
+ */
+export function loadConfig(source: Record<string, string | undefined> = process.env): AppConfig {
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    throw new ConfigError(result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
+  }
+  return result.data;
+}

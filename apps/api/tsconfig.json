@@ -1,0 +1,11 @@
+{
+  "extends": "@roundup/config/tsconfig.lib.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "declaration": false
+  },
+  "include": ["src", "test", "vitest.config.mts"]
+}

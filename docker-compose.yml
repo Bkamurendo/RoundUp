@@ -1,0 +1,59 @@
+# Local development stack. Infra only: `docker compose up -d postgres redis`.
+# Full stack in containers: `pnpm dev:docker`.
+name: roundup
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile.dev
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://roundup:roundup@postgres:5432/roundup
+    REDIS_URL: redis://redis:6379
+    MOCK_PARTNERS_URL: http://mock-partners:4100
+  volumes:
+    - .:/repo
+    - /repo/node_modules
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: roundup
+      POSTGRES_PASSWORD: roundup
+      POSTGRES_DB: roundup
+    ports: ['5432:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U roundup']
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ['6379:6379']
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 10
+
+  mock-partners:
+    <<: *app
+    command: pnpm --filter @roundup/mock-partners dev
+    ports: ['4100:4100']
+
+  api:
+    <<: *app
+    command: pnpm --filter @roundup/api dev
+    ports: ['4000:4000']
+
+  admin:
+    <<: *app
+    command: pnpm --filter @roundup/admin dev
+    ports: ['3000:3000']
+
+volumes:
+  pgdata:

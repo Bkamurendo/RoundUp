@@ -1,0 +1,5 @@
+{
+  "extends": "@roundup/config/tsconfig.lib.json",
+  "compilerOptions": { "rootDir": ".", "noEmit": true },
+  "include": ["src", "test", "vitest.config.mts"]
+}
