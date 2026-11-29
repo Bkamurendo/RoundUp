@@ -58,6 +58,14 @@ export const envSchema = z
     // OPEN-QUESTION: Q7 — exact tier limits. Defaults from COMPLIANCE_SECURITY.md.
     TIER1_MONTHLY_LIMIT_CENTS: intFromEnv(0).default(10000),
     TIER2_MONTHLY_LIMIT_CENTS: intFromEnv(0).default(100000),
+    /** Lowest KYC tier that may link a source and invest. */
+    MIN_INVEST_TIER: z.coerce.number().int().min(1).max(2).default(1),
+    /** AML: alert when a user has more than this many active sources. */
+    AML_MAX_ACTIVE_SOURCES: intFromEnv(1).default(3),
+
+    // Document storage for KYC uploads. OPEN-QUESTION: Q8 — hosting region / provider.
+    STORAGE_ADAPTER: z.string().min(1).default('mock'),
+    UPLOAD_URL_TTL_SECONDS: intFromEnv(60).default(600),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== 'production') return;

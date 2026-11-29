@@ -171,6 +171,7 @@ model User {
   notifications     Notification[]
   supportTickets    SupportTicket[]
   amlAlerts         AmlAlert[]
+  kycDocuments      KycDocument[]
 
   @@map("users")
 }
@@ -237,15 +238,23 @@ model KycCase {
   /// Encrypted document references (ID image, selfie).
   idImageRefEnc String?   @map("id_image_ref_enc")
   selfieRefEnc  String?   @map("selfie_ref_enc")
+  /// Keyed hash of the normalised ID number (detects one identity across accounts).
+  idNumberHash  String?   @map("id_number_hash")
+  /// Tier granted if approved: 1 = ID number check, 2 = ID number + ID image + selfie.
+  requestedTier Int       @default(1) @map("requested_tier") @db.SmallInt
   resultReason  String?   @map("result_reason")
+  /// Admin user id of the manual reviewer (NEEDS_REVIEW decisions).
   reviewedBy    String?   @map("reviewed_by")
+  reviewedAt    DateTime? @map("reviewed_at") @db.Timestamptz
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   user User @relation(fields: [userId], references: [id])
 
+  @@unique([providerRef])
   @@index([userId])
   @@index([status])
+  @@index([idNumberHash])
   @@map("kyc_cases")
 }
 
@@ -259,10 +268,20 @@ model PaymentSource {
   provider      String
   partnerRef    String?      @map("partner_ref")
   maskedAccount String       @map("masked_account")
+  /// Encrypted account identifier (wallet number / bank account).
+  accountEnc    String?      @map("account_enc")
+  /// Keyed hash of the normalised account, to detect duplicates without decrypting.
+  accountHash   String?      @map("account_hash")
+  /// Partner link flow id while consent is pending.
+  linkFlowId    String?      @map("link_flow_id")
+  /// Name-on-account vs KYC name: MATCHED | MISMATCHED | UNVERIFIED (no partner check available).
+  nameCheck     String       @default("UNVERIFIED") @map("name_check")
   currency      String       @default("USD")
   consentId     String?      @map("consent_id") @db.Uuid
   mandateId     String?      @map("mandate_id") @db.Uuid
   status        SourceStatus @default(PENDING_CONSENT)
+  linkedAt      DateTime?    @map("linked_at") @db.Timestamptz
+  revokedAt     DateTime?    @map("revoked_at") @db.Timestamptz
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -276,6 +295,7 @@ model PaymentSource {
 
   @@unique([provider, partnerRef])
   @@index([userId, status])
+  @@index([accountHash])
   @@map("payment_sources")
 }
 
@@ -661,4 +681,53 @@ model WebhookEvent {
   @@unique([source, provider, eventId])
   @@index([status, receivedAt])
   @@map("webhook_events")
+}
+
+// ---------- KYC documents ----------
+
+enum KycDocumentKind {
+  ID_IMAGE
+  SELFIE
+}
+
+/// A presigned upload slot. Its id is what the client sends back on KYC submission.
+model KycDocument {
+  id            String          @id @default(uuid()) @db.Uuid
+  userId        String          @map("user_id") @db.Uuid
+  kind          KycDocumentKind
+  /// Encrypted object-storage key.
+  storageKeyEnc String          @map("storage_key_enc")
+  contentType   String          @map("content_type")
+  expiresAt     DateTime        @map("expires_at") @db.Timestamptz
+  /// Set when attached to a KYC case (each upload is single-use).
+  usedAt        DateTime?       @map("used_at") @db.Timestamptz
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("kyc_documents")
+}
+
+// ---------- Internal admin users ----------
+
+enum AdminRole {
+  OPS
+  COMPLIANCE
+  ADMIN
+  READ_ONLY
+}
+
+/// Ops console users. Interim auth = personal API token (hash stored); SSO + 2FA replace it in M8.
+model AdminUser {
+  id         String    @id @default(uuid()) @db.Uuid
+  email      String    @unique
+  name       String
+  role       AdminRole
+  tokenHash  String    @unique @map("token_hash")
+  active     Boolean   @default(true)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("admin_users")
 }

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { MockPartnersWalletAdapter, type PartnerTransaction, signWebhook } from '@roundup/adapters';
 import { buildServer } from '@roundup/mock-partners';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -32,6 +32,7 @@ describe('partner webhooks', () => {
       fundId: FUND_ID,
       delays: { debitMs: 0, orderMs: 0, payoutMs: 0, kycMs: 0 },
       webhookRetries: 0,
+      seed: randomInt(1, 2 ** 31),
     });
     const mockUrl = await mock.listen({ port: 0, host: '127.0.0.1' });
     wallet = new MockPartnersWalletAdapter({ baseUrl: mockUrl, webhookSecret: SECRET });
@@ -277,19 +278,20 @@ describe('partner webhooks', () => {
     expect(
       fundEvents.some((e) => (e.event as { partnerRef?: string }).partnerRef === order.partnerRef),
     ).toBe(true);
-    const kycEvent = await t.prisma.webhookEvent.findFirst({
-      where: { source: 'KYC', type: 'RESULT' },
-      orderBy: { receivedAt: 'desc' },
-    });
+    // KYC results now have a handler (M4). A result for a case we never submitted can't be
+    // applied: it stays queued for retry and records the error instead of being dropped.
+    const byCase = { source: 'KYC' as const, event: { path: ['caseRef'], equals: kc.caseRef } };
+    await waitFor(async () => (await t.prisma.webhookEvent.count({ where: byCase })) === 1);
+    const kycEvent = await t.prisma.webhookEvent.findFirst({ where: byCase });
     expect(kycEvent?.event).toMatchObject({ caseRef: kc.caseRef, status: 'APPROVED' });
-    await waitFor(
-      async () =>
-        (await t.prisma.webhookEvent.findUniqueOrThrow({ where: { id: kycEvent!.id } })).status ===
-        'IGNORED',
+    await waitFor(async () =>
+      Boolean(
+        (await t.prisma.webhookEvent.findUniqueOrThrow({ where: { id: kycEvent!.id } })).lastError,
+      ),
     );
     expect(
-      await t.prisma.webhookEvent.findUniqueOrThrow({ where: { id: kycEvent!.id } }),
-    ).toMatchObject({ outcome: 'NO_HANDLER_YET' });
+      (await t.prisma.webhookEvent.findUniqueOrThrow({ where: { id: kycEvent!.id } })).lastError,
+    ).toContain('KYC case not found');
   });
 
   it('re-queues events that were stored but never processed', async () => {

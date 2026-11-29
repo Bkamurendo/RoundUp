@@ -1,14 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { PartnerTransaction } from '@roundup/adapters';
+import type { KycEvent, PartnerTransaction, WalletEvent } from '@roundup/adapters';
 import type { WebhookEvent } from '../generated/prisma/client.js';
 import { PrismaService, type Prisma } from '../infra/prisma.service.js';
+import { KycService } from '../kyc/kyc.service.js';
+import { SourcesService } from '../sources/sources.service.js';
 
 type Outcome = { status: 'PROCESSED' | 'IGNORED'; outcome: string };
 type Handler = (event: WebhookEvent) => Promise<Outcome>;
 
 /**
  * Processes stored webhooks. Handlers are keyed by `SOURCE:TYPE`. Types without a handler yet
- * (debit results → M6, fund orders → M6, KYC results → M4) are kept as IGNORED with outcome
+ * (debit results and fund orders/payouts/prices → M6) are kept as IGNORED with outcome
  * NO_HANDLER_YET so they can be replayed once their handler exists. Unknown types are stored
  * and ignored, not errors (INTEGRATIONS.md).
  */
@@ -17,9 +19,27 @@ export class WebhookProcessor {
   private readonly logger = new Logger('WebhookProcessor');
   private readonly handlers: Record<string, Handler> = {
     'WALLET:TRANSACTION': (e) => this.storeTransaction(e),
+    'WALLET:CONSENT_REVOKED': async (e) => {
+      const ev = e.event as unknown as Extract<WalletEvent, { type: 'CONSENT_REVOKED' }>;
+      return {
+        status: 'PROCESSED',
+        outcome: await this.sources.revokedByPartner(e.provider, ev.sourceRef),
+      };
+    },
+    'KYC:RESULT': async (e) => {
+      const ev = e.event as unknown as Extract<KycEvent, { type: 'RESULT' }>;
+      return {
+        status: 'PROCESSED',
+        outcome: await this.kyc.applyProviderResult(ev.caseRef, ev.status, ev.reason),
+      };
+    },
   };
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly kyc: KycService,
+    private readonly sources: SourcesService,
+  ) {}
 
   async process(id: string, attempt: number, maxAttempts: number): Promise<void> {
     const event = await this.prisma.webhookEvent.findUnique({ where: { id } });

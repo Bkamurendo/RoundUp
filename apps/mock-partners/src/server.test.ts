@@ -462,3 +462,97 @@ describe('webhook delivery', () => {
     await app.close();
   });
 });
+
+describe('M4 additions', () => {
+  let t: Ctx;
+  beforeEach(async () => {
+    t = await setup();
+  });
+  afterEach(() => t.app.close());
+
+  it('accepts presigned uploads and rejects tampered or expired URLs', async () => {
+    const { MockPartnersDocumentStorage } = await import('@roundup/adapters');
+    const storage = new MockPartnersDocumentStorage(t.url, SECRET);
+    const up = await storage.createUploadUrl({
+      key: 'doc-1',
+      contentType: 'image/jpeg',
+      expiresInSeconds: 60,
+    });
+    const ok = await fetch(up.url, {
+      method: 'PUT',
+      headers: up.headers,
+      body: Buffer.from('jpegbytes'),
+    });
+    expect(ok.status).toBe(200);
+    expect(
+      (await t.app.inject({ method: 'GET', url: '/mock/storage/doc-1' })).json(),
+    ).toMatchObject({ size: 9 });
+
+    const tampered = up.url.replace('doc-1', 'doc-2');
+    expect(
+      (await fetch(tampered, { method: 'PUT', headers: up.headers, body: Buffer.from('x') }))
+        .status,
+    ).toBe(403);
+    const wrongType = await fetch(up.url, {
+      method: 'PUT',
+      headers: { 'content-type': 'image/png' },
+      body: Buffer.from('x'),
+    });
+    expect(wrongType.status).toBe(403);
+    const expired = await storage.createUploadUrl({
+      key: 'doc-3',
+      contentType: 'image/jpeg',
+      expiresInSeconds: -1,
+    });
+    expect(
+      (
+        await fetch(expired.url, {
+          method: 'PUT',
+          headers: expired.headers,
+          body: Buffer.from('x'),
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it('runs a tier 1 KYC check without documents; documents must come as a pair', async () => {
+    const { caseRef } = await t.kyc.submit({
+      userRef: 'u',
+      fullName: 'T',
+      dob: '1990-01-01',
+      idNumber: '63-1A71',
+    });
+    await t.waitFor(1);
+    expect((await t.kyc.getResult(caseRef)).status).toBe('APPROVED');
+    await expect(
+      t.kyc.submit({
+        userRef: 'u',
+        fullName: 'T',
+        dob: '1990-01-01',
+        idNumber: '63-1A71',
+        idImageRef: 'i',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('simulates the user revoking consent at the partner', async () => {
+    const src = await linked(t);
+    await t.app.inject({
+      method: 'POST',
+      url: `/mock/wallet/sources/${src.sourceRef}/revoke-consent`,
+    });
+    expect(t.wallet.parseWebhook(t.received[0]!.headers, t.received[0]!.body)).toMatchObject({
+      type: 'CONSENT_REVOKED',
+      sourceRef: src.sourceRef,
+    });
+    const d = await t.wallet.requestDebit({
+      sourceRef: src.sourceRef,
+      mandateRef: src.mandateRef,
+      amountCents: 100,
+      idempotencyKey: 'rv',
+      destination: 'FUND_COLLECTION',
+      reference: 'r',
+    });
+    expect(d.status).toBe('REJECTED');
+  });
+});

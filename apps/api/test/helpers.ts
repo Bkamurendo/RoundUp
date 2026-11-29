@@ -4,9 +4,11 @@ import type { INestApplication } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { MockNotificationAdapter } from '@roundup/adapters';
+import { buildServer } from '@roundup/mock-partners';
 import { type AppConfig, loadConfig } from '@roundup/shared';
 import request from 'supertest';
 import { inject } from 'vitest';
+import { hashAdminToken, newAdminToken } from '../src/admin/admin-auth.js';
 import { configureApp } from '../src/app.js';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/infra/prisma.service.js';
@@ -25,7 +27,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     // All test files share one client IP; tests of the per-IP limit use X-Forwarded-For.
     OTP_IP_REQUESTS_PER_WINDOW: '100000',
     NOTIFICATION_ADAPTER: 'memory',
-    QUEUE_PREFIX: 'roundup-test',
+    // Per-app queue: workers of other test apps (other files/stacks) must not take our jobs.
+    QUEUE_PREFIX: `roundup-test-${randomInt(1e9)}`,
     ...overrides,
   });
 }
@@ -115,3 +118,116 @@ export const bearer = (s: Pick<Session, 'accessToken'>): [string, string] => [
   'Authorization',
   `Bearer ${s.accessToken}`,
 ];
+
+// ---------- Full stack: API + mock partners wired together ----------
+
+export const TEST_WEBHOOK_SECRET = 'test-webhook-secret';
+export const CURRENT_CONSENT_VERSION = '2026-11-v1';
+
+export interface Stack extends TestApp {
+  mock: ReturnType<typeof buildServer>;
+  mockUrl: string;
+}
+
+/** API (listening) + in-process mock partners that deliver webhooks back to it. */
+export async function createStack(overrides: Record<string, string> = {}): Promise<Stack> {
+  const mock = buildServer({
+    webhookSecret: TEST_WEBHOOK_SECRET,
+    delays: { debitMs: 0, orderMs: 0, payoutMs: 0, kycMs: 0 },
+    webhookRetries: 2,
+    // Each mock instance gets its own seed: partner refs must not collide across stacks
+    // sharing one test database.
+    seed: randomInt(1, 2 ** 31),
+  });
+  const mockUrl = await mock.listen({ port: 0, host: '127.0.0.1' });
+  const t = await createTestApp({ MOCK_PARTNERS_URL: mockUrl, ...overrides });
+  await t.app.listen(0, '127.0.0.1');
+  const apiUrl = (await t.app.getUrl()).replace('[::1]', '127.0.0.1');
+  mock.state.opts.apiWebhookUrl = `${apiUrl}/v1/webhooks`;
+  return {
+    ...t,
+    mock,
+    mockUrl,
+    close: async () => {
+      await mock.close();
+      await t.close();
+    },
+  };
+}
+
+export async function waitFor(check: () => Promise<boolean>, ms = 15_000): Promise<void> {
+  const until = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > until) throw new Error('timed out waiting for condition');
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+export async function acceptConsents(t: TestApp, s: Session): Promise<void> {
+  await t.http
+    .post('/v1/me/consents')
+    .set(...bearer(s))
+    .send({
+      consents: ['TERMS', 'RISK', 'DATA'].map((type) => ({
+        type,
+        version: CURRENT_CONSENT_VERSION,
+      })),
+    })
+    .expect(200);
+}
+
+/** A random valid-format national ID ending in `last` (mock KYC: 0 reject, 9 review). */
+export function testIdNumber(last: string): string {
+  return `63-${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}K${Math.floor(Math.random() * 10).toString()}${last}`;
+}
+
+export async function setPinAndGetToken(t: TestApp, s: Session, pin = '4821'): Promise<string> {
+  await t.http
+    .post('/v1/auth/pin')
+    .set(...bearer(s))
+    .send({ pin })
+    .expect(204);
+  const r = await t.http
+    .post('/v1/auth/pin/verify')
+    .set(...bearer(s))
+    .send({ pin })
+    .expect(200);
+  return r.body.pinToken as string;
+}
+
+/** Signed-in user with consents accepted and KYC completed by the mock provider. */
+export async function verifiedUser(
+  t: Stack,
+  opts: { idLast?: string; dob?: string; waitForStatus?: string } = {},
+): Promise<Session> {
+  const s = await signIn(t);
+  await acceptConsents(t, s);
+  await t.http
+    .post('/v1/kyc')
+    .set(...bearer(s))
+    .send({
+      fullName: 'Tendai Moyo',
+      dob: opts.dob ?? '1990-04-12',
+      idNumber: testIdNumber(opts.idLast ?? '1'),
+    })
+    .expect(202);
+  const want = opts.waitForStatus ?? 'APPROVED';
+  await waitFor(
+    async () =>
+      (await t.prisma.kycCase.findFirst({ where: { userId: s.userId } }))?.status === want,
+  );
+  return s;
+}
+
+export async function createAdmin(t: TestApp, role: 'OPS' | 'COMPLIANCE' | 'ADMIN' | 'READ_ONLY') {
+  const token = newAdminToken();
+  const admin = await t.prisma.adminUser.create({
+    data: {
+      email: `${role.toLowerCase()}-${randomInt(1e9)}@test.invalid`,
+      name: `Test ${role}`,
+      role,
+      tokenHash: hashAdminToken(token),
+    },
+  });
+  return { id: admin.id, token, auth: ['Authorization', `Bearer ${token}`] as [string, string] };
+}

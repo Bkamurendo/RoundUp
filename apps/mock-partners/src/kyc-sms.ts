@@ -16,20 +16,16 @@ export function registerKyc(app: FastifyInstance, s: MockState): void {
       fullName: string;
       dob: string;
       idNumber: string;
-      idImageRef: string;
-      selfieRef: string;
+      idImageRef?: string;
+      selfieRef?: string;
     };
   }>('/kyc/cases', async (req) => {
     const b = req.body ?? ({} as never);
-    for (const k of [
-      'userRef',
-      'fullName',
-      'dob',
-      'idNumber',
-      'idImageRef',
-      'selfieRef',
-    ] as const) {
+    for (const k of ['userRef', 'fullName', 'dob', 'idNumber'] as const) {
       if (!b[k]) throw new HttpError(400, 'INVALID_REQUEST', `${k} is required`);
+    }
+    if (Boolean(b.idImageRef) !== Boolean(b.selfieRef)) {
+      throw new HttpError(400, 'INVALID_REQUEST', 'idImageRef and selfieRef go together');
     }
     // Only the outcome is kept; the ID number itself is never stored or logged by the mock.
     const outcome = kycOutcome(b.idNumber);

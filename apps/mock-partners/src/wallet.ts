@@ -148,6 +148,19 @@ export function registerWallet(app: FastifyInstance, s: MockState): void {
     return { partnerRef: debit.partnerRef, status: 'ACCEPTED' };
   });
 
+  /** Scenario: the user withdraws consent at the partner (e.g. in the wallet app). */
+  app.post<{ Params: { sourceRef: string } }>(
+    '/mock/wallet/sources/:sourceRef/revoke-consent',
+    async (req) => {
+      const src = source(req.params.sourceRef);
+      src.active = false;
+      const eventId = await s.webhooks.send('wallet', 'wallet.consent.revoked', {
+        sourceRef: src.sourceRef,
+      });
+      return { revoked: true, eventId };
+    },
+  );
+
   app.get<{ Params: { partnerRef: string } }>('/wallet/debits/:partnerRef', async (req) => {
     const d = s.debits.get(req.params.partnerRef);
     if (!d) throw new HttpError(404, 'DEBIT_NOT_FOUND', 'unknown debit');

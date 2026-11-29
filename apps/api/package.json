@@ -15,7 +15,8 @@
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
-    "openapi": "pnpm build && node dist/openapi.js"
+    "openapi": "pnpm build && node dist/openapi.js",
+    "admin:create": "tsx src/admin/create-admin.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",

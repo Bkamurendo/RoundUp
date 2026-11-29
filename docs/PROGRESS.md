@@ -93,7 +93,38 @@ Tests: adapters 9, mock-partners 20, API 67 (12 new webhook tests). M3 acceptanc
 transactions with duplicate deliveries and re-sent transactions; all deliveries get 2xx, and each
 transaction is stored exactly once. Also verified live with `pnpm dev`.
 
+## M4 — KYC and payment sources ✅ (2026-11-29)
+
+- **KYC:**
+  - `POST /v1/kyc/uploads` (presigned upload URL), `POST /v1/kyc` (tier 1: ID number; tier 2:
+    - ID image + selfie), `GET /v1/kyc` (status, tier, monthly limit).
+  - 18+ check; one open case at a time; ID number encrypted plus a keyed hash for
+    duplicate-identity alerts.
+  - Provider results arrive by webhook: state machine, tier update, audit, SMS.
+- **Admin review queue** (interim token auth with roles): `GET /admin/v1/kyc/queue` (masked),
+  `POST /admin/v1/kyc/:id/unmask` (reason, audited), `POST /admin/v1/kyc/:id/decision`
+  (NEEDS_REVIEW only, audited).
+- **Payment sources:** `POST /v1/sources` (partner consent flow), `POST /v1/sources/:id/confirm`
+  (stores TXN_READ consent + DEBIT_MANDATE refs), `GET /v1/sources` (masked),
+  `DELETE /v1/sources/:id` (PIN; revokes at partner; cancels pending round-ups with ledger
+  reversals). Partner consent-revoked webhook handled. Account encrypted with a duplicate hash.
+- **Tier rules:** linking requires `kycTier ≥ MIN_INVEST_TIER` and current consents; monthly
+  limits per tier exposed (US$100 / US$1,000). Enforced at sweep in M6 via `planSweep`.
+- `LedgerService` persists domain journals (DB re-checks balance at commit).
+- Simple AML alerts: MANY_SOURCES, DUPLICATE_IDENTITY, SHARED_ACCOUNT.
+
+Tests: API 90 (+22: KYC, admin queue, sources), mock-partners 23, shared 12. M4 acceptance
+(`apps/api/test/kyc-sources.int.test.ts`): a user whose KYC is rejected cannot link a source;
+tier 0 blocked, tier 1 allowed, `MIN_INVEST_TIER=2` blocks tier 1. Verified live with `pnpm dev`.
+
+Known gaps:
+
+- Reviewers can't view the uploaded images yet (presigned download for the admin console in M8).
+- The weekly-cap maximum per tier is not defined in the specs; it is needed for the M5 settings
+  endpoint.
+
 ### Open items for the product owner
 
 - M5's "example week (US$3.55)" isn't defined in the PRD; please supply the transactions.
-- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24).
+- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40).
+- Weekly round-up cap maximum per KYC tier (PRD: "max set by KYC tier") — needed for M5.

@@ -21,8 +21,9 @@ export interface KycAdapter {
     fullName: string;
     dob: string;
     idNumber: string;
-    idImageRef: string;
-    selfieRef: string;
+    /** Tier 2 only: ID image and selfie references. Omitted for a tier 1 (ID number) check. */
+    idImageRef?: string;
+    selfieRef?: string;
   }): Promise<{ caseRef: string }>;
   getResult(caseRef: string): Promise<{ status: KycResultStatus | 'PENDING'; reason?: string }>;
   parseWebhook(headers: Record<string, string | string[] | undefined>, body: unknown): KycEvent;

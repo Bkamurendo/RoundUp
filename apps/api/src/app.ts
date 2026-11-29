@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
@@ -9,7 +9,8 @@ import { HttpExceptionFilter } from './common/http-exception.filter.js';
 
 /** Apply global settings shared by the server, tests and the OpenAPI generator. */
 export function configureApp(app: INestApplication): void {
-  app.setGlobalPrefix('v1');
+  // Admin routes carry their own /admin/v1 prefix (docs/API.md).
+  app.setGlobalPrefix('v1', { exclude: [{ path: 'admin/v1/{*path}', method: RequestMethod.ALL }] });
   app.useGlobalFilters(new HttpExceptionFilter());
   app.enableShutdownHooks();
 }

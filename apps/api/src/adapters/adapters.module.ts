@@ -1,6 +1,8 @@
 import { Global, Module } from '@nestjs/common';
 import {
+  type DocumentStorage,
   type FundAdapter,
+  MockPartnersDocumentStorage,
   type KycAdapter,
   MockPartnersFundAdapter,
   MockPartnersKycAdapter,
@@ -15,6 +17,8 @@ export const WALLET_ADAPTERS = Symbol('WALLET_ADAPTERS');
 export const FUND_ADAPTER = Symbol('FUND_ADAPTER');
 /** KYC adapters keyed by provider slug (`/webhooks/kyc/{slug}`). */
 export const KYC_ADAPTERS = Symbol('KYC_ADAPTERS');
+
+export const DOCUMENT_STORAGE = Symbol('DOCUMENT_STORAGE');
 
 export type AdapterRegistry<T> = ReadonlyMap<string, T>;
 
@@ -44,6 +48,11 @@ export function createKycAdapters(c: AppConfig): AdapterRegistry<KycAdapter> {
   return new Map([['mock', new MockPartnersKycAdapter(mockOpts(c))]]);
 }
 
+export function createDocumentStorage(c: AppConfig): DocumentStorage {
+  if (c.STORAGE_ADAPTER !== 'mock') notImplemented('STORAGE_ADAPTER', c.STORAGE_ADAPTER);
+  return new MockPartnersDocumentStorage(c.MOCK_PARTNERS_URL, c.WEBHOOK_SHARED_SECRET);
+}
+
 /** All partner calls go through these adapters (CLAUDE.md rule 6). */
 @Global()
 @Module({
@@ -51,7 +60,8 @@ export function createKycAdapters(c: AppConfig): AdapterRegistry<KycAdapter> {
     { provide: WALLET_ADAPTERS, inject: [APP_CONFIG], useFactory: createWalletAdapters },
     { provide: FUND_ADAPTER, inject: [APP_CONFIG], useFactory: createFundAdapter },
     { provide: KYC_ADAPTERS, inject: [APP_CONFIG], useFactory: createKycAdapters },
+    { provide: DOCUMENT_STORAGE, inject: [APP_CONFIG], useFactory: createDocumentStorage },
   ],
-  exports: [WALLET_ADAPTERS, FUND_ADAPTER, KYC_ADAPTERS],
+  exports: [WALLET_ADAPTERS, FUND_ADAPTER, KYC_ADAPTERS, DOCUMENT_STORAGE],
 })
 export class AdaptersModule {}

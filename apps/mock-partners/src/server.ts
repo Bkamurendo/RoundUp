@@ -3,6 +3,7 @@ import { registerFund } from './fund.js';
 import { registerKyc, registerSms } from './kyc-sms.js';
 import { type MockOptions, optionsFromEnv } from './options.js';
 import { HttpError, MockState } from './state.js';
+import { registerStorage } from './storage.js';
 import { registerWallet } from './wallet.js';
 
 /**
@@ -40,6 +41,7 @@ export function buildServer(
   registerFund(app, state);
   registerKyc(app, state);
   registerSms(app, state);
+  registerStorage(app, state);
 
   // ---- Scenario controls (tests and demos) ----
   app.post<{ Body: { count?: number; reason?: string } }>(

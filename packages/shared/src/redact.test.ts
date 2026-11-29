@@ -66,3 +66,37 @@ describe('API schemas', () => {
     expect(consentsSchema.safeParse({ consents: [] }).success).toBe(false);
   });
 });
+
+describe('M4 schemas and masks', async () => {
+  const { kycSubmitSchema, normaliseIdNumber, sourceStartSchema } = await import('./api.js');
+  const { maskName, maskAccount } = await import('./mask.js');
+
+  it('validates KYC submissions; documents come as a pair', () => {
+    const base = { fullName: 'Tendai Moyo', dob: '1990-04-12', idNumber: '63-123456A78' };
+    expect(kycSubmitSchema.safeParse(base).success).toBe(true);
+    expect(kycSubmitSchema.safeParse({ ...base, idNumber: '63 1234567 K 01' }).success).toBe(true);
+    expect(kycSubmitSchema.safeParse({ ...base, idNumber: 'ABC' }).success).toBe(false);
+    expect(
+      kycSubmitSchema.safeParse({
+        ...base,
+        idImageUploadId: '6f1c1e0a-6c7a-4f43-9b7e-1b2c3d4e5f60',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('normalises ID numbers and masks names/accounts', () => {
+    expect(normaliseIdNumber('63-123456 a-78')).toBe('63123456A78');
+    expect(maskName('Tendai  Moyo')).toBe('T***** M***');
+    expect(maskName(null)).toBeNull();
+    expect(maskAccount('0771234567')).toBe('******4567');
+    expect(maskAccount('123')).toBe('****');
+    expect(
+      sourceStartSchema.safeParse({ provider: 'mock', type: 'WALLET', account: '0771234567' })
+        .success,
+    ).toBe(true);
+    expect(
+      sourceStartSchema.safeParse({ provider: 'Mock!', type: 'WALLET', account: '0771234567' })
+        .success,
+    ).toBe(false);
+  });
+});

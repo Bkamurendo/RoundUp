@@ -10,5 +10,6 @@ export * from './fund.js';
 export * from './http.js';
 export * from './kyc.js';
 export * from './notification.js';
+export * from './storage.js';
 export * from './wallet.js';
 export * from './webhook-signing.js';

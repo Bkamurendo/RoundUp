@@ -43,3 +43,65 @@ export const consentsSchema = z.object({
     .max(USER_CONSENT_TYPES.length),
 });
 export type ConsentsBody = z.infer<typeof consentsSchema>;
+
+// ---------- KYC ----------
+
+export const KYC_DOCUMENT_KINDS = ['ID_IMAGE', 'SELFIE'] as const;
+export const KYC_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+
+export const kycUploadSchema = z.object({
+  kind: z.enum(KYC_DOCUMENT_KINDS),
+  contentType: z.enum(KYC_CONTENT_TYPES),
+});
+export type KycUploadBody = z.infer<typeof kycUploadSchema>;
+
+/** Zimbabwe national ID, e.g. 63-123456A78 or 63123456A78 (separators optional). */
+export const ZW_NATIONAL_ID = /^\d{2}[\s-]?\d{6,7}[\s-]?[A-Za-z][\s-]?\d{2}$/;
+
+export const kycSubmitSchema = z
+  .object({
+    fullName: z.string().trim().min(3).max(100),
+    dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'dob must be YYYY-MM-DD'),
+    idNumber: z.string().trim().regex(ZW_NATIONAL_ID, 'idNumber is not a valid national ID'),
+    idImageUploadId: z.uuid().optional(),
+    selfieUploadId: z.uuid().optional(),
+  })
+  .refine((b) => Boolean(b.idImageUploadId) === Boolean(b.selfieUploadId), {
+    message: 'idImageUploadId and selfieUploadId must be provided together',
+    path: ['selfieUploadId'],
+  });
+export type KycSubmitBody = z.infer<typeof kycSubmitSchema>;
+
+/** Canonical form used for hashing/duplicate detection: uppercase, letters and digits only. */
+export const normaliseIdNumber = (id: string): string =>
+  id.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+
+// ---------- Payment sources ----------
+
+export const sourceStartSchema = z.object({
+  /** Provider slug, e.g. "mock" (later "ecocash", "onemoney", …). */
+  provider: z
+    .string()
+    .min(2)
+    .max(32)
+    .regex(/^[a-z0-9_-]+$/),
+  type: z.enum(['WALLET', 'BANK']),
+  account: z.string().trim().min(6).max(34),
+});
+export type SourceStartBody = z.infer<typeof sourceStartSchema>;
+
+// ---------- Admin ----------
+
+export const ADMIN_ROLES = ['OPS', 'COMPLIANCE', 'ADMIN', 'READ_ONLY'] as const;
+export type AdminRoleName = (typeof ADMIN_ROLES)[number];
+
+export const adminKycDecisionSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  reason: z.string().trim().min(3).max(500),
+});
+export type AdminKycDecisionBody = z.infer<typeof adminKycDecisionSchema>;
+
+export const adminUnmaskSchema = z.object({
+  reason: z.string().trim().min(10).max(500),
+});
+export type AdminUnmaskBody = z.infer<typeof adminUnmaskSchema>;

@@ -74,6 +74,7 @@ export class MockState {
   ordersByKey = new Map<string, FundOrder>();
   kycCases = new Map<string, KycCase>();
   sms: Sms[] = [];
+  objects = new Map<string, { contentType: string; size: number; at: string }>();
   scenarios: Scenarios = {
     debitFailures: { remaining: 0, reason: 'DECLINED' },
     fundRejections: 0,
@@ -96,6 +97,7 @@ export class MockState {
     this.ordersByKey.clear();
     this.kycCases.clear();
     this.sms = [];
+    this.objects.clear();
     this.scenarios = {
       debitFailures: { remaining: 0, reason: 'DECLINED' },
       fundRejections: 0,

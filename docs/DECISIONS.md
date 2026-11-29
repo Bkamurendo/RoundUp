@@ -118,3 +118,40 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
     `NULLS NOT DISTINCT` index was silently dropped by the next generated migration (caught by
     the DB-constraints test). CI now fails on schema/migration drift
     (`prisma migrate diff --exit-code`). Always review generated migrations.
+
+## 2026-11-29 — M4
+
+39. **Tier 1 vs tier 2 by what is submitted:** name + DOB + ID number only → tier 1 check; with an
+    ID image + selfie → tier 2. `KycAdapter.submit` takes `idImageRef`/`selfieRef` as optional (a
+    small change to the INTEGRATIONS.md interface). A tier 1 user can upgrade by submitting
+    documents. **[confirm]** with the KYC partner.
+40. **Rejection keeps any tier already held** (e.g. a failed tier 2 upgrade leaves tier 1). A first
+    rejection leaves tier 0, which blocks linking. Rejected cases are terminal; the user may submit
+    a new case. **[confirm]**
+41. **Linking gate:** `kycTier ≥ MIN_INVEST_TIER` (default 1) **and** current terms, risk and data
+    consents accepted. Checked on start and again on confirm (KYC can change in between).
+42. **Under-18s are rejected at KYC submission** (DOB is first collected there), checked against
+    the Harare business date; the attempt is audited.
+43. **Uploads:** `POST /v1/kyc/uploads` returns a presigned PUT URL (HMAC-signed, 10 min, bound to
+    the content type). Object keys are stored encrypted; each upload is single-use and owned by
+    the uploader. The mock object store stands in for real storage (Q8).
+44. **Interim admin auth:** personal bearer tokens (`rua_…`, sha-256 hashed, shown once by
+    `pnpm --filter @roundup/api admin:create`) with roles OPS / COMPLIANCE / ADMIN / READ_ONLY.
+    Routes live under `/admin/v1`. M8 replaces token login with SSO + 2FA; the role checks stay.
+45. **Admin views are masked by default** (name initials, ID last 2 digits, birth year only).
+    `POST /admin/v1/kyc/:id/unmask` needs a reason (≥ 10 chars) and is audited. READ_ONLY can
+    view the queue but not unmask or decide.
+46. **Name-on-account check:** the mock partner offers none, so sources are marked
+    `nameCheck = UNVERIFIED` for later review (COMPLIANCE_SECURITY.md "else flag for review").
+47. **Simple AML rules now** (full engine in M8): more than `AML_MAX_ACTIVE_SOURCES` (3) active
+    sources → `MANY_SOURCES`; same national ID on another account → `DUPLICATE_IDENTITY`; same
+    account active for another user → `SHARED_ACCOUNT`. These alert but don't block. Open alerts
+    are deduplicated per user and rule.
+48. **Unlink** (PIN) revokes at the partner first; if the partner call fails nothing changes
+    locally (502). It then revokes the source and its TXN_READ/DEBIT_MANDATE consents and cancels
+    PENDING/ROLLED_OVER round-ups with ledger reversals, in one transaction. A partner-side
+    revocation webhook does the same locally (`SOURCE_REVOKED_BY_PARTNER`).
+49. **KYC results that arrive before the case is saved** (fast providers) fail the job, and the
+    queue retries with backoff; nothing is lost.
+50. **Test isolation:** every test app gets its own BullMQ prefix and every mock-partners instance
+    its own seed, because test files share one Postgres/Redis.

@@ -1,12 +1,16 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { AppConfig } from '@roundup/shared';
 import { AdaptersModule } from './adapters/adapters.module.js';
+import { AdminModule } from './admin/admin.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ComplianceModule } from './compliance/compliance.module.js';
 import { ConfigModule } from './config.module.js';
 import { HealthController } from './health/health.controller.js';
 import { InfraModule } from './infra/infra.module.js';
+import { KycModule } from './kyc/kyc.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { SourcesModule } from './sources/sources.module.js';
 import { UsersModule } from './users/users.module.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
 
@@ -20,10 +24,14 @@ export class AppModule {
         InfraModule,
         AuditModule,
         AdaptersModule,
+        ComplianceModule,
         NotificationsModule,
         AuthModule,
         UsersModule,
+        KycModule,
+        SourcesModule,
         WebhooksModule,
+        AdminModule,
       ],
       controllers: [HealthController],
     };

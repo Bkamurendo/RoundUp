@@ -11,3 +11,19 @@ export function maskIdNumber(id: string): string {
   if (clean.length <= 2) return '**';
   return `${'*'.repeat(clean.length - 2)}${clean.slice(-2)}`;
 }
+
+/** Mask a person's name to initials, e.g. "Tendai Moyo" → "T***** M***". */
+export function maskName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((part) => `${part[0] ?? ''}${'*'.repeat(Math.max(part.length - 1, 1))}`)
+    .join(' ');
+}
+
+/** Mask an account number, keeping the last 4 characters. */
+export function maskAccount(account: string): string {
+  const clean = account.replace(/\s/g, '');
+  return clean.length <= 4 ? '****' : `${'*'.repeat(clean.length - 4)}${clean.slice(-4)}`;
+}
