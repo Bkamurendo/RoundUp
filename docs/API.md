@@ -1,0 +1,60 @@
+# API (v1) — initial contract
+
+Base path `/v1`. JSON. Auth: `Authorization: Bearer <access token>` unless marked public.
+Sensitive actions also require header `X-PIN-Token` (short-lived token from PIN verification).
+All POSTs that create money movement accept `Idempotency-Key`. Errors: `{ "error": { "code", "message" } }`.
+Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. "US$3.55").
+
+## Auth and profile
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | /auth/otp/request | public; phone; rate-limited |
+| POST | /auth/otp/verify | public; returns access + refresh tokens |
+| POST | /auth/pin | set PIN (first time) |
+| POST | /auth/pin/verify | returns X-PIN-Token |
+| POST | /auth/refresh | rotate tokens |
+| GET | /me | profile, KYC tier, limits |
+| POST | /me/consents | accept terms/risk/data consent versions |
+
+## KYC
+| POST | /kyc | submit details + document upload references |
+| GET | /kyc | status |
+| POST | /kyc/uploads | presigned upload URL for ID/selfie |
+
+## Payment sources
+| GET | /sources | list |
+| POST | /sources | start linking (provider, account) → returns partner consent URL/flow ID |
+| POST | /sources/{id}/confirm | complete link after partner consent |
+| DELETE | /sources/{id} | unlink (PIN) |
+
+## Round-ups and settings
+| GET | /roundups?status=&cursor= | list |
+| GET | /roundups/summary | this week pending, cap remaining, next sweep date |
+| GET | /settings/roundup | |
+| PUT | /settings/roundup | multiplier, weeklyCapCents, topupCents, paused |
+
+## Portfolio
+| GET | /portfolio | units, latest price, value, invested, gain/loss |
+| GET | /activity?cursor= | unified timeline |
+| GET | /fund | fund details, licence, custodian, historical returns (labelled) |
+| GET/POST/PUT/DELETE | /goals | savings goals |
+
+## Withdrawals
+| POST | /withdrawals | amountCents or all=true, destinationSourceId (PIN, Idempotency-Key) |
+| GET | /withdrawals/{id} | status |
+
+## Support
+| POST | /support/tickets | category, message |
+| GET | /support/tickets | |
+
+## Partner webhooks (public, signature-verified)
+| POST | /webhooks/wallet/{provider} | transaction events, debit results, consent events |
+| POST | /webhooks/fund/{fundId} | order confirmations, prices, payout results |
+| POST | /webhooks/kyc/{provider} | KYC results |
+
+## Admin (`/admin/v1`, admin auth + role)
+Users, KYC queue/decisions, batches (list, detail, retry with reason), reconciliation reports,
+AML alerts, audit log, tickets, employers/invites. Every admin write is audited.
+
+## Employer (`/employer/v1`)
+Invite staff (CSV/phones), list invites, aggregate stats only.
