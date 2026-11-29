@@ -123,8 +123,27 @@ Known gaps:
 - The weekly-cap maximum per tier is not defined in the specs; it is needed for the M5 settings
   endpoint.
 
+## M5 — Round-up ingestion ✅ (2026-11-29)
+
+- Webhook transactions → domain `decideRoundUp` → `RoundUp` row + ledger memo posting
+  (PENDING_ROUNDUPS / COMMITMENTS_CONTRA) in one transaction, serialised per user. Reversals
+  cancel un-swept round-ups with a ledger reversal, in either arrival order. Each transaction
+  stores its decision.
+- `GET /v1/roundups?status=&cursor=&limit=` (newest first, cursor pagination),
+  `GET /v1/roundups/summary` (this week's pending, cap remaining, total pending, top-up,
+  next-sweep estimate and date from `SWEEP_CRON` in Harare time),
+  `GET/PUT /v1/settings/roundup` (multiplier ≤ MAX_MULTIPLIER, cap ≤ tier maximum, top-up 0 or
+  US$1–50, pause; audited, with the applicable limits returned).
+
+Tests: API 99 (+9), mock-partners 23. M5 acceptance (`apps/api/test/roundups.int.test.ts`):
+the example week accrues exactly **US$3.55** pending (6 round-ups); every excluded transaction
+type is skipped with its reason; ledger balance equals pending. Also covered: multiplier + cap +
+reversal freeing cap, pause/resume, 30 concurrent deliveries never exceeding the cap,
+pre-link transactions, settings validation, pagination. Verified live with `pnpm dev`:
+20 generated transactions → 12 round-ups, US$7.50.
+
 ### Open items for the product owner
 
-- M5's "example week (US$3.55)" isn't defined in the PRD; please supply the transactions.
-- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40).
-- Weekly round-up cap maximum per KYC tier (PRD: "max set by KYC tier") — needed for M5.
+- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55).
+- Weekly round-up cap maximum per KYC tier — provisional US$25 / US$250 (DECISIONS #52).
+- The example week used by the M5 test is provisional (DECISIONS #51).

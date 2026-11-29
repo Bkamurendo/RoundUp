@@ -31,6 +31,7 @@
     "@roundup/domain": "workspace:*",
     "@roundup/shared": "workspace:*",
     "bullmq": "^6.7.10",
+    "cron-parser": "^5.10.7",
     "decimal.js": "^10.6.0",
     "ioredis": "^6.1.0",
     "libphonenumber-js": "^1.13.17",

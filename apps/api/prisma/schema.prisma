@@ -318,8 +318,12 @@ model PartnerTransactionEvent {
   partnerEventId String    @map("partner_event_id")
   sourceId       String?   @map("source_id") @db.Uuid
   raw            Json
+  /// When the transaction happened at the partner (drives the business week of its round-up).
+  occurredAt     DateTime? @map("occurred_at") @db.Timestamptz
   receivedAt     DateTime  @default(now()) @map("received_at") @db.Timestamptz
   processedAt    DateTime? @map("processed_at") @db.Timestamptz
+  /// Round-up decision, e.g. ROUNDUP_CREATED, SKIPPED_WHOLE_DOLLAR, ROUNDUP_CANCELLED.
+  outcome        String?
 
   source  PaymentSource? @relation(fields: [sourceId], references: [id])
   roundUp RoundUp?

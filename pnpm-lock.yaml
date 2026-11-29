@@ -102,6 +102,9 @@ importers:
       bullmq:
         specifier: ^6.7.10
         version: 6.7.10(ioredis@6.1.0)(pg@8.23.1)
+      cron-parser:
+        specifier: ^5.10.7
+        version: 5.10.7
       decimal.js:
         specifier: ^10.6.0
         version: 10.6.0
@@ -2248,6 +2251,10 @@ packages:
 
   cron-parser@5.10.6:
     resolution: {integrity: sha512-kpoxgQyveO1l29nw+FWdvmotyV7eOSzGHQpxiXOEZIDOjqO1iR6kfgJ0PVHTuV26uBemKq3ppzma7dHFAG7viw==}
+    engines: {node: '>=18'}
+
+  cron-parser@5.10.7:
+    resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
     engines: {node: '>=18'}
 
   cross-spawn@7.1.2:
@@ -5872,6 +5879,10 @@ snapshots:
       readable-stream: 4.8.0
 
   cron-parser@5.10.6:
+    dependencies:
+      luxon: 3.7.2
+
+  cron-parser@5.10.7:
     dependencies:
       luxon: 3.7.2
 

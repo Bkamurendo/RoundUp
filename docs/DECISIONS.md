@@ -155,3 +155,33 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
     queue retries with backoff; nothing is lost.
 50. **Test isolation:** every test app gets its own BullMQ prefix and every mock-partners instance
     its own seed, because test files share one Postgres/Redis.
+
+## 2026-11-29 — M5
+
+51. **Provisional "example week" (US$3.55).** The PRD names it but doesn't list it, so the M5
+    acceptance test defines one: bread 2.60, kombi 1.00, groceries 12.30, ZESA 9.20, tuckshop
+    3.55, pharmacy 7.15, hardware 13.65 → 0.40 + 0 + 0.70 + 0.80 + 0.45 + 0.85 + 0.35 = **US$3.55**.
+    Mixed in and excluded: a reversed fuel payment, ZiG payment, incoming salary, fee,
+    transfer to own wallet, P2P transfer and a duplicate delivery. **[confirm]** or supply the
+    intended week.
+52. **Weekly cap maximum per tier** (PRD "max set by KYC tier", values unspecified): provisional
+    defaults US$25 (tier 0–1) and US$250 (tier 2), configurable via
+    `TIER1_WEEKLY_CAP_MAX_CENTS` / `TIER2_WEEKLY_CAP_MAX_CENTS`. **[confirm]**
+53. **A round-up belongs to the business week (ISO week, Africa/Harare) in which the transaction
+    occurred**, not when it was received. The weekly cap counts PENDING + SWEPT + ROLLED_OVER
+    round-ups of that week; cancelled ones free cap space again.
+54. **Per-user serialisation:** ingestion takes a Postgres advisory lock per user inside the
+    transaction, so concurrent webhooks can't overshoot the cap (tested with 30 concurrent
+    deliveries).
+55. **Reversals in either order:** a reversal cancels the original's un-swept round-up. If the
+    reversal arrives first, the original is skipped (`SKIPPED_ALREADY_REVERSED`). A reversal of an
+    already-swept round-up is recorded (`REVERSAL_ALREADY_SWEPT`) and nothing changes; netting
+    against a future sweep is an open product question for M6. **[confirm]**
+56. **Only transactions after linking count** (`SKIPPED_BEFORE_LINK`): consent applies from the
+    link time, not to history.
+57. **Every transaction records its decision** (`partner_transaction_events.outcome`, e.g.
+    `ROUNDUP_CREATED`, `SKIPPED_WHOLE_DOLLAR`) for support and audit. Ingestion is idempotent and
+    re-run on every delivery, so a crash between storing and deciding can't lose a round-up.
+58. **Mock partner ids are random, scenario choices seeded.** A restarted mock reused refs from
+    its seed and collided with stored references (a real bug found in the live check). Ids are
+    now always fresh; transaction mixes stay reproducible from the seed.

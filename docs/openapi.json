@@ -576,6 +576,153 @@
         ]
       }
     },
+    "/v1/roundups": {
+      "get": {
+        "operationId": "RoundUpsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "PENDING",
+                "SWEPT",
+                "CANCELLED",
+                "ROLLED_OVER"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "1–100, default 50",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Round-ups, newest first (cursor pagination)",
+        "tags": [
+          "roundups"
+        ]
+      }
+    },
+    "/v1/roundups/summary": {
+      "get": {
+        "operationId": "RoundUpsController_summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "This week's pending, cap remaining and next sweep date",
+        "tags": [
+          "roundups"
+        ]
+      }
+    },
+    "/v1/settings/roundup": {
+      "get": {
+        "operationId": "RoundUpsController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Round-up settings and the limits that apply to this user",
+        "tags": [
+          "roundups"
+        ]
+      },
+      "put": {
+        "operationId": "RoundUpsController_update",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "multiplier": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  },
+                  "weeklyCapCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "topupCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "paused": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "multiplier",
+                  "weeklyCapCents",
+                  "topupCents",
+                  "paused"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update multiplier, weekly cap, top-up and pause (audited)",
+        "tags": [
+          "roundups"
+        ]
+      }
+    },
     "/v1/webhooks/wallet/{provider}": {
       "post": {
         "operationId": "WebhooksController_wallet",

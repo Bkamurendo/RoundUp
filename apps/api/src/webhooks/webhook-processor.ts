@@ -3,6 +3,7 @@ import type { KycEvent, PartnerTransaction, WalletEvent } from '@roundup/adapter
 import type { WebhookEvent } from '../generated/prisma/client.js';
 import { PrismaService, type Prisma } from '../infra/prisma.service.js';
 import { KycService } from '../kyc/kyc.service.js';
+import { RoundUpsService } from '../roundups/roundups.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 
 type Outcome = { status: 'PROCESSED' | 'IGNORED'; outcome: string };
@@ -39,6 +40,7 @@ export class WebhookProcessor {
     private readonly prisma: PrismaService,
     private readonly kyc: KycService,
     private readonly sources: SourcesService,
+    private readonly roundups: RoundUpsService,
   ) {}
 
   async process(id: string, attempt: number, maxAttempts: number): Promise<void> {
@@ -75,7 +77,6 @@ export class WebhookProcessor {
   /**
    * Store a partner transaction exactly once per (partner, partnerEventId). The same transaction
    * can arrive under different webhook event ids; the unique constraint drops repeats.
-   * Round-up calculation from stored transactions is milestone M5.
    */
   private async storeTransaction(event: WebhookEvent): Promise<Outcome> {
     const txn = (event.event as unknown as { transaction: PartnerTransaction }).transaction;
@@ -90,10 +91,20 @@ export class WebhookProcessor {
           partnerEventId: txn.partnerEventId,
           sourceId: source?.id ?? null,
           raw: txn as unknown as Prisma.InputJsonValue,
+          occurredAt: new Date(txn.occurredAt),
         },
       ],
       skipDuplicates: true,
     });
+    // Always (re)run ingestion: it is idempotent, and a crash between storing and ingesting
+    // must not lose the round-up when this job is retried.
+    const stored = await this.prisma.partnerTransactionEvent.findUniqueOrThrow({
+      where: {
+        partner_partnerEventId: { partner: event.provider, partnerEventId: txn.partnerEventId },
+      },
+      select: { id: true },
+    });
+    await this.roundups.ingest(stored.id);
     if (created.count === 0) return { status: 'PROCESSED', outcome: 'DUPLICATE_TRANSACTION' };
     return { status: 'PROCESSED', outcome: source ? 'STORED' : 'STORED_UNKNOWN_SOURCE' };
   }

@@ -1,4 +1,6 @@
-/** Small deterministic PRNG (mulberry32) so scenarios are reproducible from a seed. */
+import { randomBytes } from 'node:crypto';
+
+/** Small deterministic PRNG (mulberry32) so scenario choices are reproducible from a seed. */
 export class Rng {
   private state: number;
 
@@ -22,9 +24,11 @@ export class Rng {
     return items[Math.floor(this.next() * items.length)] as T;
   }
 
+  /**
+   * Partner reference ids are random (not seeded): real partners never reuse references, and
+   * a restarted mock must not hand out ids the platform has already stored.
+   */
   id(prefix: string): string {
-    return `${prefix}_${Math.floor(this.next() * 2 ** 48)
-      .toString(36)
-      .padStart(10, '0')}`;
+    return `${prefix}_${randomBytes(8).toString('hex')}`;
   }
 }

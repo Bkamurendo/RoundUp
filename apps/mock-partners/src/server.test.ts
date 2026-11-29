@@ -157,10 +157,26 @@ describe('mock-partners', () => {
       const eventIds = t.received.map((r) => r.headers['X-Event-Id']);
       expect(new Set(eventIds).size).toBe(80 + body.duplicateTransactions);
 
-      // Same scenario is reproducible from the seed.
+      // The scenario (amounts and kinds) is reproducible from the seed; ids are always fresh.
       await t.app.inject({ method: 'POST', url: '/mock/reset' });
       const again = await linked(t);
-      expect(again.sourceRef).toBe(src.sourceRef);
+      expect(again.sourceRef).not.toBe(src.sourceRef);
+      const replay = await t.app.inject({
+        method: 'POST',
+        url: `/mock/wallet/sources/${again.sourceRef}/transactions`,
+        payload: {
+          count: 80,
+          duplicateDeliveryRate: 0.2,
+          duplicateTransactionRate: 0.1,
+          reversalRate: 0.15,
+          zigRate: 0.1,
+        },
+      });
+      const shape = (xs: PartnerTransaction[]) =>
+        xs.map((x) => `${x.kind}:${x.currency}:${x.amountCents}`);
+      expect(shape((replay.json() as { transactions: PartnerTransaction[] }).transactions)).toEqual(
+        shape(body.transactions),
+      );
     });
 
     it('serves transactions for polling partners (Q1)', async () => {

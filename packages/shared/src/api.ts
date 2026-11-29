@@ -105,3 +105,15 @@ export const adminUnmaskSchema = z.object({
   reason: z.string().trim().min(10).max(500),
 });
 export type AdminUnmaskBody = z.infer<typeof adminUnmaskSchema>;
+
+// ---------- Round-ups ----------
+
+export const roundUpSettingsSchema = z.object({
+  multiplier: z.number().int().min(1).max(10),
+  weeklyCapCents: z.number().int().min(0),
+  topupCents: z.number().int().min(0),
+  paused: z.boolean(),
+});
+export type RoundUpSettingsBody = z.infer<typeof roundUpSettingsSchema>;
+
+export const ROUNDUP_STATUSES = ['PENDING', 'SWEPT', 'CANCELLED', 'ROLLED_OVER'] as const;

@@ -58,6 +58,10 @@ export const envSchema = z
     // OPEN-QUESTION: Q7 — exact tier limits. Defaults from COMPLIANCE_SECURITY.md.
     TIER1_MONTHLY_LIMIT_CENTS: intFromEnv(0).default(10000),
     TIER2_MONTHLY_LIMIT_CENTS: intFromEnv(0).default(100000),
+    // Max weekly round-up cap a user may set, per KYC tier (PRD: "max set by KYC tier").
+    // OPEN-QUESTION: values not specified; provisional defaults. Tier 0 uses the tier 1 maximum.
+    TIER1_WEEKLY_CAP_MAX_CENTS: intFromEnv(0).default(2500),
+    TIER2_WEEKLY_CAP_MAX_CENTS: intFromEnv(0).default(25000),
     /** Lowest KYC tier that may link a source and invest. */
     MIN_INVEST_TIER: z.coerce.number().int().min(1).max(2).default(1),
     /** AML: alert when a user has more than this many active sources. */
