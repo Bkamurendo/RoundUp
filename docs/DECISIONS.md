@@ -85,3 +85,36 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
 30. **API tests use a real Postgres + Redis:** `TEST_DATABASE_URL`/`TEST_REDIS_URL` (CI service
     containers), else Testcontainers, else local `roundup_test` / Redis db 15. Schema is reset
     and migrated each run.
+
+## 2026-11-29 — M3
+
+31. **Webhook signature:** `X-Signature` = hex HMAC-SHA256 over `${X-Timestamp}.${X-Event-Id}.${rawBody}`
+    with the shared secret; ±5 min timestamp tolerance. The event id and timestamp are inside the
+    MAC so they can't be swapped for a replay. Real partners' schemes will be mapped inside
+    their adapters' `parseWebhook`.
+32. **Two levels of dedupe:** `webhook_events` is unique on (source, provider, event id), so
+    redeliveries are acknowledged with `"status": "duplicate"` and dropped. Partner transactions are
+    unique on (partner, partnerEventId), so the same transaction re-sent under a new event id is
+    stored once (`DUPLICATE_TRANSACTION`).
+33. **Intake vs processing:** the endpoint verifies, stores the raw and normalised event, enqueues
+    (BullMQ, job id = event id) and returns 200. A worker processes with 5 attempts and exponential
+    backoff; exhausted events are marked `FAILED` and kept as dead letters. A sweep every 60 s
+    re-queues events left in `RECEIVED` (e.g. Redis briefly down). `WORKERS_ENABLED` lets API-only
+    replicas skip workers.
+34. **Event types without a handler yet** (debit results, fund orders/payouts/prices, KYC results)
+    are stored as `IGNORED / NO_HANDLER_YET` so they can be replayed when M4/M6 add handlers.
+    Unknown types are `IGNORED / UNKNOWN_TYPE`, not errors.
+35. **Transactions for sources we don't know** are still stored (`source_id` NULL,
+    `STORED_UNKNOWN_SOURCE`) rather than dropped, so nothing is lost if a webhook arrives before
+    the link is confirmed.
+36. **Mock adapters are HTTP clients of `apps/mock-partners`** (`MockPartners*Adapter`), exercising
+    the same code path real partner adapters will. `NOTIFICATION_ADAPTER=mock` now delivers to the
+    mock SMS inbox (`GET /mock/sms`) so OTPs can be read in local dev; `memory` is used in tests.
+37. **Mock test-data rules:** wallet accounts ending in `99` → debit `INSUFFICIENT_FUNDS`; KYC ID
+    numbers ending in `0` → REJECTED, `9` → NEEDS_REVIEW; fund NAV starts at US$1.00000000 on
+    2026-01-01 and drifts up 0.5–2.5 bp/day (deterministic). The mock never stores ID numbers.
+38. **System ledger accounts use the nil UUID as owner** instead of NULL, so uniqueness of
+    (owner_type, owner_id, code) is a Prisma-managed unique index. The earlier hand-written
+    `NULLS NOT DISTINCT` index was silently dropped by the next generated migration (caught by
+    the DB-constraints test). CI now fails on schema/migration drift
+    (`prisma migrate diff --exit-code`). Always review generated migrations.

@@ -309,6 +309,156 @@
           "me"
         ]
       }
+    },
+    "/v1/webhooks/wallet/{provider}": {
+      "post": {
+        "operationId": "WebhooksController_wallet",
+        "parameters": [
+          {
+            "name": "X-Signature",
+            "in": "header",
+            "description": "hex HMAC-SHA256 of `${timestamp}.${eventId}.${rawBody}`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Timestamp",
+            "in": "header",
+            "description": "Unix seconds; ±5 min tolerance",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Wallet/bank events: transactions, debit results, consent changes",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
+    "/v1/webhooks/fund/{fundId}": {
+      "post": {
+        "operationId": "WebhooksController_fund",
+        "parameters": [
+          {
+            "name": "X-Signature",
+            "in": "header",
+            "description": "hex HMAC-SHA256 of `${timestamp}.${eventId}.${rawBody}`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Timestamp",
+            "in": "header",
+            "description": "Unix seconds; ±5 min tolerance",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fundId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Fund manager events: order confirmations, prices, payouts",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
+    "/v1/webhooks/kyc/{provider}": {
+      "post": {
+        "operationId": "WebhooksController_kyc",
+        "parameters": [
+          {
+            "name": "X-Signature",
+            "in": "header",
+            "description": "hex HMAC-SHA256 of `${timestamp}.${eventId}.${rawBody}`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Timestamp",
+            "in": "header",
+            "description": "Unix seconds; ±5 min tolerance",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "KYC provider results",
+        "tags": [
+          "webhooks"
+        ]
+      }
     }
   },
   "info": {

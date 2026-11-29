@@ -8,6 +8,7 @@ import { loadConfig } from '@roundup/shared';
 import Decimal from 'decimal.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { FieldCrypto, masterKeyFrom } from '../src/infra/field-crypto.service.js';
+import { SYSTEM_OWNER_ID } from '../src/ledger/constants.js';
 
 const FUND_ID = '00000000-0000-4000-8000-000000000001';
 const SYSTEM_ACCOUNTS = [
@@ -57,10 +58,13 @@ async function main(): Promise<void> {
     }
 
     for (const a of SYSTEM_ACCOUNTS) {
-      const exists = await prisma.ledgerAccount.findFirst({
-        where: { ownerType: 'SYSTEM', code: a.code },
+      await prisma.ledgerAccount.upsert({
+        where: {
+          ownerType_ownerId_code: { ownerType: 'SYSTEM', ownerId: SYSTEM_OWNER_ID, code: a.code },
+        },
+        update: {},
+        create: { ownerType: 'SYSTEM', ownerId: SYSTEM_OWNER_ID, ...a },
       });
-      if (!exists) await prisma.ledgerAccount.create({ data: { ownerType: 'SYSTEM', ...a } });
     }
 
     for (const u of TEST_USERS) {

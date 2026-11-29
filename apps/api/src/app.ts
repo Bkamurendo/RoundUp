@@ -17,6 +17,7 @@ export function configureApp(app: INestApplication): void {
 export async function createApp(config?: AppConfig): Promise<NestExpressApplication> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), {
     logger: ['error', 'warn', 'log'],
+    rawBody: true, // webhook signatures are computed over the exact bytes received
   });
   app.set('trust proxy', 'loopback');
   configureApp(app);

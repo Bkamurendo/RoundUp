@@ -44,3 +44,26 @@ export class MockNotificationAdapter implements NotificationAdapter {
     this.sent.length = 0;
   }
 }
+
+/**
+ * SMS adapter that delivers to the mock-partners SMS inbox (`GET /mock/sms`), so developers can
+ * read OTPs locally. Never use outside development/staging.
+ */
+export class MockPartnersNotificationAdapter implements NotificationAdapter {
+  readonly provider = 'MOCK';
+
+  constructor(
+    private readonly baseUrl: string,
+    private readonly timeoutMs = 5000,
+  ) {}
+
+  async sendSms(to: string, template: string, vars: Record<string, string>): Promise<void> {
+    const res = await fetch(new URL('/sms', this.baseUrl), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ to, template, vars }),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!res.ok) throw new Error(`mock SMS gateway returned ${res.status}`);
+  }
+}

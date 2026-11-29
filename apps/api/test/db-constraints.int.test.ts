@@ -3,6 +3,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inject } from 'vitest';
 import { PrismaClient } from '../src/generated/prisma/client.js';
+import { SYSTEM_OWNER_ID } from '../src/ledger/constants.js';
 
 /** Database-level guarantees from the migration (defence in depth behind the domain layer). */
 describe('database invariants', () => {
@@ -31,6 +32,7 @@ describe('database invariants', () => {
         create: {
           id: '00000000-0000-0000-0000-000000000001',
           ownerType: 'SYSTEM',
+          ownerId: SYSTEM_OWNER_ID,
           code: 'TEST_CONTRA',
           asset: 'USD_CENTS',
         },
@@ -110,21 +112,32 @@ describe('database invariants', () => {
     await expect(db.auditLog.delete({ where: { id: a.id } })).rejects.toThrow(/append-only/);
   });
 
-  it('enforces one system account per code (NULL owner)', async () => {
-    await db.ledgerAccount.create({
-      data: { ownerType: 'SYSTEM', code: 'UNIQ_TEST', asset: 'USD_CENTS' },
-    });
-    await expect(
-      db.ledgerAccount.create({
-        data: { ownerType: 'SYSTEM', code: 'UNIQ_TEST', asset: 'USD_CENTS' },
-      }),
-    ).rejects.toThrow();
+  it('enforces one account per owner and code', async () => {
+    const code = `UNIQ_${randomUUID().slice(0, 8)}`;
+    const data = {
+      ownerType: 'SYSTEM' as const,
+      ownerId: SYSTEM_OWNER_ID,
+      code,
+      asset: 'USD_CENTS' as const,
+    };
+    await db.ledgerAccount.create({ data });
+    await expect(db.ledgerAccount.create({ data })).rejects.toThrow();
   });
 
-  it('rejects user accounts without an owner', async () => {
+  it('ties owner type to owner id (system ⇔ nil UUID)', async () => {
     await expect(
       db.ledgerAccount.create({
-        data: { ownerType: 'USER', code: 'PENDING_ROUNDUPS', asset: 'USD_CENTS' },
+        data: {
+          ownerType: 'USER',
+          ownerId: SYSTEM_OWNER_ID,
+          code: 'PENDING_ROUNDUPS',
+          asset: 'USD_CENTS',
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      db.ledgerAccount.create({
+        data: { ownerType: 'SYSTEM', ownerId: randomUUID(), code: 'X', asset: 'USD_CENTS' },
       }),
     ).rejects.toThrow();
   });

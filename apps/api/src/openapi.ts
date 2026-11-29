@@ -11,6 +11,7 @@ import { buildOpenApi, configureApp } from './app.js';
 import { AppModule } from './app.module.js';
 import { PrismaService } from './infra/prisma.service.js';
 import { RedisService } from './infra/redis.service.js';
+import { WebhookQueueService } from './webhooks/webhook-queue.service.js';
 
 async function main(): Promise<void> {
   const config = loadConfig({
@@ -21,11 +22,14 @@ async function main(): Promise<void> {
     JWT_REFRESH_SECRET: 'openapi-only',
     DATA_ENCRYPTION_KEY: 'openapi-only',
     WEBHOOK_SHARED_SECRET: 'openapi-only',
+    WORKERS_ENABLED: 'false',
   });
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.register(config)] })
     .overrideProvider(PrismaService)
     .useValue({})
     .overrideProvider(RedisService)
+    .useValue({})
+    .overrideProvider(WebhookQueueService)
     .useValue({})
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });

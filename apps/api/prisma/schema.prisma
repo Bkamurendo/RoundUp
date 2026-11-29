@@ -469,15 +469,15 @@ model Withdrawal {
 model LedgerAccount {
   id        String          @id @default(uuid()) @db.Uuid
   ownerType LedgerOwnerType @map("owner_type")
-  /// Null for system accounts.
-  ownerId   String?         @map("owner_id") @db.Uuid
+  /// User id, or the nil UUID (00000000-0000-0000-0000-000000000000) for system accounts.
+  ownerId   String          @map("owner_id") @db.Uuid
   code      String
   asset     LedgerAsset
   createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz
 
   entries JournalEntry[]
 
-  // Uniqueness of (owner_type, owner_id, code) incl. NULL owner is enforced in SQL (see migration).
+  @@unique([ownerType, ownerId, code])
   @@map("ledger_accounts")
 }
 
@@ -620,4 +620,45 @@ model EmployerInvite {
 
   @@unique([employerId, phoneHash])
   @@map("employer_invites")
+}
+
+// ---------- Inbound partner webhooks ----------
+
+enum WebhookSource {
+  WALLET
+  FUND
+  KYC
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+/// Every verified inbound webhook, stored before processing. Deduplicated by
+/// (source, provider, event_id): redeliveries of the same event are acknowledged and dropped.
+model WebhookEvent {
+  id          String        @id @default(uuid()) @db.Uuid
+  source      WebhookSource
+  provider    String
+  eventId     String        @map("event_id")
+  /// Normalised event type (e.g. TRANSACTION, DEBIT_RESULT, UNKNOWN).
+  type        String
+  /// Raw partner payload as received (after signature verification).
+  payload     Json
+  /// Adapter-normalised event.
+  event       Json
+  status      WebhookStatus @default(RECEIVED)
+  /// Processing outcome, e.g. STORED, DUPLICATE_TRANSACTION, NO_HANDLER_YET, UNKNOWN_TYPE.
+  outcome     String?
+  attempts    Int           @default(0)
+  lastError   String?       @map("last_error")
+  receivedAt  DateTime      @default(now()) @map("received_at") @db.Timestamptz
+  processedAt DateTime?     @map("processed_at") @db.Timestamptz
+
+  @@unique([source, provider, eventId])
+  @@index([status, receivedAt])
+  @@map("webhook_events")
 }

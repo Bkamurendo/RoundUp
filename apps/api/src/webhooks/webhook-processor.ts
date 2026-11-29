@@ -1,0 +1,80 @@
+import { Injectable, Logger } from '@nestjs/common';
+import type { PartnerTransaction } from '@roundup/adapters';
+import type { WebhookEvent } from '../generated/prisma/client.js';
+import { PrismaService, type Prisma } from '../infra/prisma.service.js';
+
+type Outcome = { status: 'PROCESSED' | 'IGNORED'; outcome: string };
+type Handler = (event: WebhookEvent) => Promise<Outcome>;
+
+/**
+ * Processes stored webhooks. Handlers are keyed by `SOURCE:TYPE`. Types without a handler yet
+ * (debit results → M6, fund orders → M6, KYC results → M4) are kept as IGNORED with outcome
+ * NO_HANDLER_YET so they can be replayed once their handler exists. Unknown types are stored
+ * and ignored, not errors (INTEGRATIONS.md).
+ */
+@Injectable()
+export class WebhookProcessor {
+  private readonly logger = new Logger('WebhookProcessor');
+  private readonly handlers: Record<string, Handler> = {
+    'WALLET:TRANSACTION': (e) => this.storeTransaction(e),
+  };
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async process(id: string, attempt: number, maxAttempts: number): Promise<void> {
+    const event = await this.prisma.webhookEvent.findUnique({ where: { id } });
+    if (!event || event.status === 'PROCESSED' || event.status === 'IGNORED') return;
+
+    try {
+      const handler = this.handlers[`${event.source}:${event.type}`];
+      const result: Outcome = handler
+        ? await handler(event)
+        : {
+            status: 'IGNORED',
+            outcome: event.type === 'UNKNOWN' ? 'UNKNOWN_TYPE' : 'NO_HANDLER_YET',
+          };
+      await this.prisma.webhookEvent.update({
+        where: { id },
+        data: { ...result, attempts: attempt, processedAt: new Date(), lastError: null },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message.slice(0, 500) : 'unknown error';
+      await this.prisma.webhookEvent.update({
+        where: { id },
+        data: {
+          attempts: attempt,
+          lastError: message,
+          ...(attempt >= maxAttempts ? { status: 'FAILED' } : {}),
+        },
+      });
+      this.logger.warn(`webhook ${id} attempt ${attempt}/${maxAttempts} failed: ${message}`);
+      throw err; // let BullMQ retry with backoff
+    }
+  }
+
+  /**
+   * Store a partner transaction exactly once per (partner, partnerEventId). The same transaction
+   * can arrive under different webhook event ids; the unique constraint drops repeats.
+   * Round-up calculation from stored transactions is milestone M5.
+   */
+  private async storeTransaction(event: WebhookEvent): Promise<Outcome> {
+    const txn = (event.event as unknown as { transaction: PartnerTransaction }).transaction;
+    const source = await this.prisma.paymentSource.findUnique({
+      where: { provider_partnerRef: { provider: event.provider, partnerRef: txn.sourceRef } },
+      select: { id: true },
+    });
+    const created = await this.prisma.partnerTransactionEvent.createMany({
+      data: [
+        {
+          partner: event.provider,
+          partnerEventId: txn.partnerEventId,
+          sourceId: source?.id ?? null,
+          raw: txn as unknown as Prisma.InputJsonValue,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    if (created.count === 0) return { status: 'PROCESSED', outcome: 'DUPLICATE_TRANSACTION' };
+    return { status: 'PROCESSED', outcome: source ? 'STORED' : 'STORED_UNKNOWN_SOURCE' };
+  }
+}

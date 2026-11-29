@@ -24,6 +24,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     WEBHOOK_SHARED_SECRET: 'test-webhook-secret',
     // All test files share one client IP; tests of the per-IP limit use X-Forwarded-For.
     OTP_IP_REQUESTS_PER_WINDOW: '100000',
+    NOTIFICATION_ADAPTER: 'memory',
+    QUEUE_PREFIX: 'roundup-test',
     ...overrides,
   });
 }
@@ -43,7 +45,10 @@ export async function createTestApp(
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule.register(testConfig(overrides))],
   }).compile();
-  const app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
+  const app = moduleRef.createNestApplication<NestExpressApplication>({
+    logger: false,
+    rawBody: true,
+  });
   if (opts.trustProxy) app.set('trust proxy', true);
   configureApp(app);
   await app.init();

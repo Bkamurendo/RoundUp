@@ -43,6 +43,9 @@ export const envSchema = z
     NOTIFICATION_ADAPTER: adapterChoice,
     MOCK_PARTNERS_URL: z.url().default('http://localhost:4100'),
     WEBHOOK_SHARED_SECRET: z.string().min(8),
+    /** Run BullMQ workers in this process (disable for API-only replicas). */
+    WORKERS_ENABLED: boolFromEnv.default(true),
+    QUEUE_PREFIX: z.string().min(1).default('roundup'),
 
     SWEEP_CRON: z.string().default('0 9 * * 5'),
     MIN_SWEEP_CENTS: intFromEnv(1).default(100),

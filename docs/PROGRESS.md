@@ -65,6 +65,34 @@ Known gaps:
   mock-partners SMS inbox arrives in M3; until then sign-up is exercised by the tests.
 - PIN unlock/recovery and PIN change are not built (see DECISIONS #23).
 
+## M3 — Adapters and mock partners ✅ (2026-11-29)
+
+- **`packages/adapters`:** `WalletAdapter`, `FundAdapter`, `KycAdapter`, `NotificationAdapter`
+  interfaces (per INTEGRATIONS.md), HTTP `MockPartners*` implementations, and shared webhook signing
+  and verification.
+- **`apps/mock-partners`:**
+  - wallet: link/consent/mandate, revoke, polling transactions, idempotent debits with result
+    webhooks;
+  - fund: daily NAV, subscriptions and redemptions with confirmation and payout webhooks, statements;
+  - KYC: rule-based results;
+  - SMS inbox.
+    Webhooks are HMAC-signed with retries and a delivery log. Scenario endpoints:
+    `/mock/wallet/sources/:ref/transactions` (realistic mix: reversals, ZiG, fees, incoming,
+    duplicate deliveries and re-sent transactions), `/mock/scenarios/debit-failure`,
+    `fund-rejection`, `payout-failure`, `statement-mismatch`, `/mock/config`, `/mock/reset`,
+    `/mock/deliveries`. Deterministic from a seed.
+- **API:** `POST /v1/webhooks/wallet/:provider`, `/fund/:fundId`, `/kyc/:provider`. They verify the
+  signature and timestamp, store the raw payload, dedupe by event id, enqueue to BullMQ and respond
+  fast. The worker stores partner transactions once each; unknown types are stored and ignored;
+  stuck events are recovered.
+- Local dev: OTPs readable at `GET http://localhost:4100/mock/sms?to=%2B263…`.
+- CI: schema/migration drift check added.
+
+Tests: adapters 9, mock-partners 20, API 67 (12 new webhook tests). M3 acceptance
+(`apps/api/test/webhooks.int.test.ts`) runs the real mock-partners server: 40 generated
+transactions with duplicate deliveries and re-sent transactions; all deliveries get 2xx, and each
+transaction is stored exactly once. Also verified live with `pnpm dev`.
+
 ### Open items for the product owner
 
 - M5's "example week (US$3.55)" isn't defined in the PRD; please supply the transactions.
