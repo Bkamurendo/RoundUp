@@ -67,6 +67,13 @@ export const envSchema = z
     /** AML: alert when a user has more than this many active sources. */
     AML_MAX_ACTIVE_SOURCES: intFromEnv(1).default(3),
 
+    // Fund (Phase 1: one fund). Empty = the earliest active fund in the database.
+    FUND_ID: z.union([z.uuid(), z.literal('')]).default(''),
+    FUND_DOCUMENTS_URL: z.url().default('https://example.invalid/fund-documents'),
+    MIN_WITHDRAWAL_CENTS: intFromEnv(1).default(100),
+    // OPEN-QUESTION: Q11 — withdrawal service level the fund can commit to.
+    WITHDRAWAL_SLA_TEXT: z.string().min(1).default('usually within 1 working day'),
+
     // Document storage for KYC uploads. OPEN-QUESTION: Q8 — hosting region / provider.
     STORAGE_ADAPTER: z.string().min(1).default('mock'),
     UPLOAD_URL_TTL_SECONDS: intFromEnv(60).default(600),

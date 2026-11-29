@@ -223,3 +223,40 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
     Ops can trigger or resume via `POST /admin/v1/sweeps/run`.
 68. **Allocation dust:** if a user's share is under one micro-unit, only the cash leg is posted
     (no zero-unit holding). Unrealistic at a US$1 minimum, but handled.
+
+## 2026-11-29 — M7
+
+69. **One fund in Phase 1:** `FUND_ID` if set, else the earliest active fund. Sweeps, portfolio,
+    fund info and withdrawals all use it.
+70. **Portfolio figures:** units = ledger `FUND_UNITS_HELD`; value = units × latest stored price,
+    rounded down; **net invested** = cents that bought units − cents paid out by redemptions;
+    gain/loss = value − net invested, labelled "not guaranteed". Pending withdrawals reserve units
+    (`redeemableUnits` excludes them).
+71. **Historical returns** come from stored daily prices: for 30/90/365 days, the latest price at
+    least that old vs the latest price; null when there's no history. Always labelled historical,
+    with the risk disclosure (CLAUDE.md rule 5).
+72. **Withdrawals:**
+    - **Request:** PIN plus a required `Idempotency-Key` (scoped per user). A replay returns the
+      original; the same key for a different request → 422.
+    - **Amount → units:** rounded up to cover the amount, capped at redeemable units. Withdraw-all
+      takes every redeemable unit.
+    - **Minimum:** `MIN_WITHDRAWAL_CENTS` (US$1), except withdraw-all.
+    - **Destination:** the user's own active linked source only (tier rule).
+    - **Concurrency:** units are reserved under a per-user lock, so concurrent requests can't
+      over-redeem (tested).
+73. **No custody on the way out:** the redemption asks the fund to pay the user's linked account
+    directly. The ledger posts the units leg when the fund confirms; the payout is recorded on
+    the withdrawal (`payoutCents` = fund's confirmed amount).
+74. **Failure handling:**
+    - **Redemption rejected:** the withdrawal FAILs and the reserved units are released (nothing
+      was redeemed).
+    - **Payout failed after redemption:** the withdrawal FAILs with `needsOpsAction` in
+      `GET /admin/v1/withdrawals`; the fund owes the user that payout. Ops procedure TBD with the
+      fund. **[confirm]**
+75. **Investor register:** redemptions use the omnibus investor reference (Q3 default).
+76. **AML:** withdrawing more than 80% of holdings within 7 days of buying units raises
+    `LARGE_WITHDRAWAL_AFTER_INVESTMENT` (alert only).
+77. **Goals are display-only:** progress = portfolio value / target, capped at 100%; at most
+    10 goals per user.
+78. **Activity timeline** merges round-ups, sweep debits, units bought and withdrawals, newest
+    first, with a timestamp + id cursor.

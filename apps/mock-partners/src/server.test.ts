@@ -572,3 +572,29 @@ describe('M4 additions', () => {
     expect(d.status).toBe('REJECTED');
   });
 });
+
+describe('M7 additions', () => {
+  it('the fund-rejection scenario applies to redemptions too', async () => {
+    const t = await setup();
+    try {
+      await t.app.inject({
+        method: 'POST',
+        url: '/mock/scenarios/fund-rejection',
+        payload: { count: 1 },
+      });
+      const r = await t.fund.submitRedemption({
+        investorRef: 'OMNIBUS',
+        units: '1.000000',
+        payoutDestination: { sourceRef: 's', provider: 'MOCK' },
+        idempotencyKey: 'red:x',
+      });
+      await t.waitFor(1);
+      expect(t.fund.parseWebhook(t.received[0]!.headers, t.received[0]!.body)).toMatchObject({
+        type: 'ORDER_REJECTED',
+        partnerRef: r.partnerRef,
+      });
+    } finally {
+      await t.app.close();
+    }
+  });
+});

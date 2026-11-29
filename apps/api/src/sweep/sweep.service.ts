@@ -35,6 +35,7 @@ import { ComplianceService } from '../compliance/compliance.service.js';
 import { APP_CONFIG } from '../config.module.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { DebitInstruction, OutboxMessage, SweepBatch } from '../generated/prisma/client.js';
+import { FundService } from '../fund/fund.service.js';
 import { FieldCryptoService } from '../infra/field-crypto.service.js';
 import { PrismaService, type Tx } from '../infra/prisma.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
@@ -83,6 +84,7 @@ export class SweepService implements OnModuleInit {
     private readonly outbox: OutboxService,
     @Inject(WALLET_ADAPTERS) private readonly wallets: AdapterRegistry<WalletAdapter>,
     @Inject(FUND_ADAPTER) private readonly fund: FundAdapter,
+    private readonly funds: FundService,
   ) {}
 
   onModuleInit(): void {
@@ -457,11 +459,7 @@ export class SweepService implements OnModuleInit {
 
       const ready = debits.filter((d) => d.status === 'SUCCEEDED' && !d.fundOrderId);
       if (ready.length > 0) {
-        const fund = await tx.fund.findFirst({
-          where: { active: true },
-          orderBy: { createdAt: 'asc' },
-        });
-        if (!fund) throw new Error('no active fund to subscribe to');
+        const fund = await this.funds.activeFund();
         const seq = (await tx.fundOrder.count({ where: { sweepBatchId: batchId } })) + 1;
         const amount = ready.reduce((a, d) => a + d.amountCents, 0n);
         const order = await tx.fundOrder.create({

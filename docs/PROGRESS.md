@@ -174,8 +174,31 @@ dedicated database, because the sweep acts on all users). M6 acceptance
 Verified live with `pnpm dev`: US$1.90 of round-ups + US$1.65 top-up → one US$3.55 debit →
 3.532312 units allocated, SMS sent, pending back to zero.
 
+## M7 — Portfolio, activity, withdrawals ✅ (2026-11-29)
+
+- `GET /v1/portfolio`: units, redeemable and pending-withdrawal units, latest price, value, net
+  invested, gain/loss (labelled), in transit, pending round-ups, risk disclosure.
+- `GET /v1/fund`: name, manager, licence number, custodian, latest price, 30/90/365-day
+  historical returns (labelled, not guaranteed), documents link, withdrawal service level.
+- `GET /v1/activity`: merged timeline with cursor pagination.
+- `GET/POST/PUT/DELETE /v1/goals`: display-only progress against portfolio value.
+- **Withdrawals:**
+  - `POST /v1/withdrawals` (PIN + Idempotency-Key; amount or all), `GET /v1/withdrawals/:id`.
+  - Flow: redemption via the outbox → fund confirmation (ledger units leg) → payout paid or failed.
+  - A rejected redemption releases the units.
+  - Ops: `GET /admin/v1/withdrawals?status=` flags payouts that failed after redemption.
+- Fund webhooks are routed by order type (subscription → sweep, redemption → withdrawals).
+- Mock partners: fund-rejection scenario now applies to redemptions too.
+
+Tests: API 121 (+12), mock-partners 24. M7 acceptance (`apps/api/test/withdrawals.int.test.ts`):
+withdraw-all of 15.212346 units → PAID, ledger holding exactly 0, all journals balanced; a payout
+failing after redemption is listed for ops with `needsOpsAction`. Also covered: partial amounts,
+over-balance and concurrent requests, idempotency replay and reuse, PIN/key/destination checks,
+rejected redemption, the AML rule, portfolio, fund info, activity, goals. Verified live with
+`pnpm dev`: sweep bought 6.069606 units for US$6.10; withdraw-all paid US$6.09; holding 0.
+
 ### Open items for the product owner
 
-- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65).
+- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65, #74).
 - Weekly round-up cap maximum per KYC tier — provisional US$25 / US$250 (DECISIONS #52).
 - The example week used by the M5 test is provisional (DECISIONS #51).

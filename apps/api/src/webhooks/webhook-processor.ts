@@ -6,13 +6,14 @@ import { KycService } from '../kyc/kyc.service.js';
 import { RoundUpsService } from '../roundups/roundups.service.js';
 import { SourcesService } from '../sources/sources.service.js';
 import { SweepService } from '../sweep/sweep.service.js';
+import { WithdrawalsService } from '../withdrawals/withdrawals.service.js';
 
 type Outcome = { status: 'PROCESSED' | 'IGNORED'; outcome: string };
 type Handler = (event: WebhookEvent) => Promise<Outcome>;
 
 /**
  * Processes stored webhooks. Handlers are keyed by `SOURCE:TYPE`. Types without a handler yet
- * (fund payouts → M7) are kept as IGNORED with outcome
+ * (none currently) are kept as IGNORED with outcome
  * NO_HANDLER_YET so they can be replayed once their handler exists. Unknown types are stored
  * and ignored, not errors (INTEGRATIONS.md).
  */
@@ -38,6 +39,19 @@ export class WebhookProcessor {
     },
     'FUND:ORDER_CONFIRMED': async (e) => {
       const ev = e.event as unknown as Extract<FundEvent, { type: 'ORDER_CONFIRMED' }>;
+      if ((await this.orderType(e.provider, ev.partnerRef)) === 'REDEMPTION') {
+        const amount = (e.payload as { data?: { amountCents?: number } }).data?.amountCents;
+        return {
+          status: 'PROCESSED',
+          outcome: await this.withdrawals.onRedemptionConfirmed(
+            e.provider,
+            ev.partnerRef,
+            ev.units,
+            ev.price,
+            amount,
+          ),
+        };
+      }
       return {
         status: 'PROCESSED',
         outcome: await this.sweep.onOrderConfirmed(e.provider, ev.partnerRef, ev.units, ev.price),
@@ -45,9 +59,33 @@ export class WebhookProcessor {
     },
     'FUND:ORDER_REJECTED': async (e) => {
       const ev = e.event as unknown as Extract<FundEvent, { type: 'ORDER_REJECTED' }>;
+      if ((await this.orderType(e.provider, ev.partnerRef)) === 'REDEMPTION') {
+        return {
+          status: 'PROCESSED',
+          outcome: await this.withdrawals.onRedemptionRejected(
+            e.provider,
+            ev.partnerRef,
+            ev.reason,
+          ),
+        };
+      }
       return {
         status: 'PROCESSED',
         outcome: await this.sweep.onOrderRejected(e.provider, ev.partnerRef, ev.reason),
+      };
+    },
+    'FUND:PAYOUT_PAID': async (e) => {
+      const ev = e.event as unknown as Extract<FundEvent, { type: 'PAYOUT_PAID' }>;
+      return {
+        status: 'PROCESSED',
+        outcome: await this.withdrawals.onPayout(e.provider, ev.partnerRef, true),
+      };
+    },
+    'FUND:PAYOUT_FAILED': async (e) => {
+      const ev = e.event as unknown as Extract<FundEvent, { type: 'PAYOUT_FAILED' }>;
+      return {
+        status: 'PROCESSED',
+        outcome: await this.withdrawals.onPayout(e.provider, ev.partnerRef, false, ev.reason),
       };
     },
     'FUND:PRICE_PUBLISHED': async (e) => {
@@ -72,7 +110,21 @@ export class WebhookProcessor {
     private readonly sources: SourcesService,
     private readonly roundups: RoundUpsService,
     private readonly sweep: SweepService,
+    private readonly withdrawals: WithdrawalsService,
   ) {}
+
+  /** Which flow a fund order belongs to. Unknown yet (we haven't saved its partnerRef) → retry. */
+  private async orderType(
+    fundId: string,
+    partnerRef: string,
+  ): Promise<'SUBSCRIPTION' | 'REDEMPTION'> {
+    const o = await this.prisma.fundOrder.findFirst({
+      where: { fundId, partnerRef },
+      select: { type: true },
+    });
+    if (!o) throw new Error('fund order not found for partner reference (will retry)');
+    return o.type;
+  }
 
   async process(id: string, attempt: number, maxAttempts: number): Promise<void> {
     const event = await this.prisma.webhookEvent.findUnique({ where: { id } });

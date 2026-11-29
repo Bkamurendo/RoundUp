@@ -123,6 +123,16 @@ export function registerFund(app: FastifyInstance, s: MockState): void {
     s.ordersByKey.set(order.idempotencyKey, order);
 
     s.webhooks.later(s.opts.delays.orderMs, async () => {
+      if (s.scenarios.fundRejections > 0) {
+        s.scenarios.fundRejections -= 1;
+        order.status = 'REJECTED';
+        order.payout = 'FAILED';
+        await s.webhooks.send('fund', 'fund.order.rejected', {
+          partnerRef: order.partnerRef,
+          reason: 'REJECTED_BY_FUND',
+        });
+        return;
+      }
       const date = today();
       order.price = priceOn(date);
       order.amountCents = new Decimal(order.units)

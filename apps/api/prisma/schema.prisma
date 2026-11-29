@@ -485,6 +485,10 @@ model Withdrawal {
   status              WithdrawalStatus @default(REQUESTED)
   fundOrderId         String?          @unique @map("fund_order_id") @db.Uuid
   idempotencyKey      String           @unique @map("idempotency_key")
+  /// "Withdraw all" requested (units = everything redeemable at request time).
+  requestedAll        Boolean          @default(false) @map("requested_all")
+  /// Actual payout from the fund (units × confirmed price); amountCents is the requested amount.
+  payoutCents         BigInt?          @map("payout_cents")
   failureReason       String?          @map("failure_reason")
   paidAt              DateTime?        @map("paid_at") @db.Timestamptz
   createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz

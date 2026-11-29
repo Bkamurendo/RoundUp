@@ -117,3 +117,31 @@ export const roundUpSettingsSchema = z.object({
 export type RoundUpSettingsBody = z.infer<typeof roundUpSettingsSchema>;
 
 export const ROUNDUP_STATUSES = ['PENDING', 'SWEPT', 'CANCELLED', 'ROLLED_OVER'] as const;
+
+// ---------- Goals ----------
+
+export const goalSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+  targetCents: z.number().int().min(100).max(100_000_000),
+});
+export type GoalBody = z.infer<typeof goalSchema>;
+
+// ---------- Withdrawals ----------
+
+export const withdrawalSchema = z
+  .object({
+    destinationSourceId: z.uuid(),
+    amountCents: z.number().int().min(1).optional(),
+    all: z.literal(true).optional(),
+  })
+  .refine((b) => (b.amountCents === undefined) !== (b.all === undefined), {
+    message: 'Provide either amountCents or all=true',
+    path: ['amountCents'],
+  });
+export type WithdrawalBody = z.infer<typeof withdrawalSchema>;
+
+export const idempotencyKeySchema = z
+  .string()
+  .min(8)
+  .max(100)
+  .regex(/^[A-Za-z0-9._:-]+$/);

@@ -6,6 +6,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { ComplianceModule } from './compliance/compliance.module.js';
 import { ConfigModule } from './config.module.js';
+import { FundModule } from './fund/fund.service.js';
 import { HealthController } from './health/health.controller.js';
 import { InfraModule } from './infra/infra.module.js';
 import { KycModule } from './kyc/kyc.module.js';
@@ -16,6 +17,7 @@ import { SourcesModule } from './sources/sources.module.js';
 import { SweepModule } from './sweep/sweep.module.js';
 import { UsersModule } from './users/users.module.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
+import { WithdrawalsModule } from './withdrawals/withdrawals.module.js';
 
 @Module({})
 export class AppModule {
@@ -29,6 +31,7 @@ export class AppModule {
         AdaptersModule,
         ComplianceModule,
         OutboxModule,
+        FundModule,
         NotificationsModule,
         AuthModule,
         UsersModule,
@@ -36,6 +39,7 @@ export class AppModule {
         SourcesModule,
         RoundUpsModule,
         SweepModule,
+        WithdrawalsModule,
         WebhooksModule,
         AdminModule,
       ],
