@@ -298,7 +298,7 @@ export class SourcesService {
     sourceId: string,
   ): Promise<{ count: number; cents: bigint }> {
     const pending = await tx.roundUp.findMany({
-      where: { sourceId, status: { in: ['PENDING', 'ROLLED_OVER'] } },
+      where: { sourceId, status: { in: ['PENDING', 'ROLLED_OVER'] }, debitInstructionId: null },
     });
     let cents = 0n;
     for (const r of pending) {

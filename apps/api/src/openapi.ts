@@ -11,6 +11,7 @@ import { buildOpenApi, configureApp } from './app.js';
 import { AppModule } from './app.module.js';
 import { PrismaService } from './infra/prisma.service.js';
 import { RedisService } from './infra/redis.service.js';
+import { SweepSchedulerService } from './sweep/sweep-scheduler.service.js';
 import { WebhookQueueService } from './webhooks/webhook-queue.service.js';
 
 async function main(): Promise<void> {
@@ -30,6 +31,8 @@ async function main(): Promise<void> {
     .overrideProvider(RedisService)
     .useValue({})
     .overrideProvider(WebhookQueueService)
+    .useValue({})
+    .overrideProvider(SweepSchedulerService)
     .useValue({})
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });

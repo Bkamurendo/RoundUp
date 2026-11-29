@@ -61,3 +61,26 @@ describe('age checks (18+)', () => {
     expect(() => ageOn('2008-11-29', 'today')).toThrow();
   });
 });
+
+describe('business month', async () => {
+  const { businessMonthStart, utcOffsetMinutes } = await import('./calendar.js');
+  it('Harare is UTC+2', () => {
+    expect(utcOffsetMinutes(new Date('2026-06-15T12:00:00Z'))).toBe(120);
+    expect(utcOffsetMinutes(new Date('2026-06-15T12:00:00Z'), 'UTC')).toBe(0);
+  });
+  it('month starts at local midnight on the 1st', () => {
+    expect(businessMonthStart(new Date('2026-11-29T10:00:00Z')).toISOString()).toBe(
+      '2026-10-31T22:00:00.000Z',
+    );
+    // 30 Nov 23:30 Harare is still November; 30 Nov 22:30 UTC is 1 Dec 00:30 Harare.
+    expect(businessMonthStart(new Date('2026-11-30T21:30:00Z')).toISOString()).toBe(
+      '2026-10-31T22:00:00.000Z',
+    );
+    expect(businessMonthStart(new Date('2026-11-30T22:30:00Z')).toISOString()).toBe(
+      '2026-11-30T22:00:00.000Z',
+    );
+    expect(
+      businessMonthStart(new Date('2026-03-10T12:00:00Z'), 'Europe/London').toISOString(),
+    ).toBe('2026-03-01T00:00:00.000Z');
+  });
+});

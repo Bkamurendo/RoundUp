@@ -171,6 +171,9 @@ export class RoundUpsService {
       include: { roundUp: true },
     });
     const r = original?.roundUp ?? null;
+    // Part of a debit already sent to the partner: the money is moving, so the round-up stays.
+    // OPEN-QUESTION: netting reversals against a later sweep (DECISIONS #55).
+    if (r?.debitInstructionId) return 'REVERSAL_IN_SWEEP';
     const decision = decideReversal(
       r ? { status: r.status, roundupCents: r.roundupCents } : undefined,
     );

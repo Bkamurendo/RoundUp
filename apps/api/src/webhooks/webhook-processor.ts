@@ -1,17 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { KycEvent, PartnerTransaction, WalletEvent } from '@roundup/adapters';
+import type { FundEvent, KycEvent, PartnerTransaction, WalletEvent } from '@roundup/adapters';
 import type { WebhookEvent } from '../generated/prisma/client.js';
 import { PrismaService, type Prisma } from '../infra/prisma.service.js';
 import { KycService } from '../kyc/kyc.service.js';
 import { RoundUpsService } from '../roundups/roundups.service.js';
 import { SourcesService } from '../sources/sources.service.js';
+import { SweepService } from '../sweep/sweep.service.js';
 
 type Outcome = { status: 'PROCESSED' | 'IGNORED'; outcome: string };
 type Handler = (event: WebhookEvent) => Promise<Outcome>;
 
 /**
  * Processes stored webhooks. Handlers are keyed by `SOURCE:TYPE`. Types without a handler yet
- * (debit results and fund orders/payouts/prices → M6) are kept as IGNORED with outcome
+ * (fund payouts → M7) are kept as IGNORED with outcome
  * NO_HANDLER_YET so they can be replayed once their handler exists. Unknown types are stored
  * and ignored, not errors (INTEGRATIONS.md).
  */
@@ -25,6 +26,35 @@ export class WebhookProcessor {
       return {
         status: 'PROCESSED',
         outcome: await this.sources.revokedByPartner(e.provider, ev.sourceRef),
+      };
+    },
+    'WALLET:DEBIT_RESULT': async (e) => {
+      const ev = e.event as unknown as Extract<WalletEvent, { type: 'DEBIT_RESULT' }>;
+      const key = (e.payload as { data?: { idempotencyKey?: string } }).data?.idempotencyKey;
+      return {
+        status: 'PROCESSED',
+        outcome: await this.sweep.onDebitResult(ev.partnerRef, key, ev.status, ev.failureReason),
+      };
+    },
+    'FUND:ORDER_CONFIRMED': async (e) => {
+      const ev = e.event as unknown as Extract<FundEvent, { type: 'ORDER_CONFIRMED' }>;
+      return {
+        status: 'PROCESSED',
+        outcome: await this.sweep.onOrderConfirmed(e.provider, ev.partnerRef, ev.units, ev.price),
+      };
+    },
+    'FUND:ORDER_REJECTED': async (e) => {
+      const ev = e.event as unknown as Extract<FundEvent, { type: 'ORDER_REJECTED' }>;
+      return {
+        status: 'PROCESSED',
+        outcome: await this.sweep.onOrderRejected(e.provider, ev.partnerRef, ev.reason),
+      };
+    },
+    'FUND:PRICE_PUBLISHED': async (e) => {
+      const ev = e.event as unknown as Extract<FundEvent, { type: 'PRICE_PUBLISHED' }>;
+      return {
+        status: 'PROCESSED',
+        outcome: await this.sweep.onPricePublished(e.provider, ev.priceDate, ev.pricePerUnit),
       };
     },
     'KYC:RESULT': async (e) => {
@@ -41,6 +71,7 @@ export class WebhookProcessor {
     private readonly kyc: KycService,
     private readonly sources: SourcesService,
     private readonly roundups: RoundUpsService,
+    private readonly sweep: SweepService,
   ) {}
 
   async process(id: string, attempt: number, maxAttempts: number): Promise<void> {

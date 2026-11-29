@@ -5,7 +5,8 @@ import { PrismaService } from '../infra/prisma.service.js';
 
 export const NOTIFICATION_ADAPTER = Symbol('NOTIFICATION_ADAPTER');
 
-export type SmsTemplate = 'OTP' | 'NEW_DEVICE_LOGIN' | 'PIN_LOCKED' | 'KYC_RESULT';
+export type SmsTemplate =
+  'OTP' | 'NEW_DEVICE_LOGIN' | 'PIN_LOCKED' | 'KYC_RESULT' | 'SWEEP_INVESTED' | 'DEBIT_FAILED';
 
 @Injectable()
 export class NotificationsService {

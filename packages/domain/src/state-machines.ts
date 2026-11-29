@@ -94,6 +94,7 @@ export const SweepBatchMachine = defineStateMachine<SweepBatchStatus>('SweepBatc
   // DEBITING → CLOSED when no debit succeeded (nothing to order — see DECISIONS.md).
   DEBITING: ['ORDERING', 'CLOSED'],
   ORDERING: ['ALLOCATED'],
-  ALLOCATED: ['CLOSED'],
+  // ALLOCATED → ORDERING when a retried debit succeeds after the first order (late order).
+  ALLOCATED: ['ORDERING', 'CLOSED'],
   CLOSED: [],
 });

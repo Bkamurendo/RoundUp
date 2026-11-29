@@ -109,6 +109,7 @@ describe('SweepBatch', () => {
       ['DEBITING', 'ORDERING'],
       ['DEBITING', 'CLOSED'],
       ['ORDERING', 'ALLOCATED'],
+      ['ALLOCATED', 'ORDERING'],
       ['ALLOCATED', 'CLOSED'],
     ]));
 });

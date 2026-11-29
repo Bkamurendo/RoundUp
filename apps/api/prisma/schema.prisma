@@ -333,26 +333,30 @@ model PartnerTransactionEvent {
 }
 
 model RoundUp {
-  id             String        @id @default(uuid()) @db.Uuid
-  userId         String        @map("user_id") @db.Uuid
-  sourceId       String        @map("source_id") @db.Uuid
-  txnEventId     String        @unique @map("txn_event_id") @db.Uuid
-  txnAmountCents BigInt        @map("txn_amount_cents")
-  roundupCents   BigInt        @map("roundup_cents")
-  multiplier     Int           @db.SmallInt
-  weekKey        String        @map("week_key")
-  status         RoundUpStatus @default(PENDING)
-  sweepBatchId   String?       @map("sweep_batch_id") @db.Uuid
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id                 String        @id @default(uuid()) @db.Uuid
+  userId             String        @map("user_id") @db.Uuid
+  sourceId           String        @map("source_id") @db.Uuid
+  txnEventId         String        @unique @map("txn_event_id") @db.Uuid
+  txnAmountCents     BigInt        @map("txn_amount_cents")
+  roundupCents       BigInt        @map("roundup_cents")
+  multiplier         Int           @db.SmallInt
+  weekKey            String        @map("week_key")
+  status             RoundUpStatus @default(PENDING)
+  sweepBatchId       String?       @map("sweep_batch_id") @db.Uuid
+  /// Set while the round-up is part of an in-flight debit (cleared again on roll-over).
+  debitInstructionId String?       @map("debit_instruction_id") @db.Uuid
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  user       User                    @relation(fields: [userId], references: [id])
-  source     PaymentSource           @relation(fields: [sourceId], references: [id])
-  txnEvent   PartnerTransactionEvent @relation(fields: [txnEventId], references: [id])
-  sweepBatch SweepBatch?             @relation(fields: [sweepBatchId], references: [id])
+  user             User                    @relation(fields: [userId], references: [id])
+  source           PaymentSource           @relation(fields: [sourceId], references: [id])
+  txnEvent         PartnerTransactionEvent @relation(fields: [txnEventId], references: [id])
+  sweepBatch       SweepBatch?             @relation(fields: [sweepBatchId], references: [id])
+  debitInstruction DebitInstruction?       @relation(fields: [debitInstructionId], references: [id])
 
   @@index([userId, status])
   @@index([userId, weekKey])
+  @@index([debitInstructionId])
   @@map("roundups")
 }
 
@@ -388,14 +392,19 @@ model DebitInstruction {
   failureReason       String?                @map("failure_reason")
   attempts            Int                    @default(0)
   retryAt             DateTime?              @map("retry_at") @db.Timestamptz
+  /// Subscription order that invested this debit (null until ordered).
+  fundOrderId         String?                @map("fund_order_id") @db.Uuid
   createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz
 
-  batch  SweepBatch    @relation(fields: [batchId], references: [id])
-  user   User          @relation(fields: [userId], references: [id])
-  source PaymentSource @relation(fields: [sourceId], references: [id])
+  batch     SweepBatch    @relation(fields: [batchId], references: [id])
+  user      User          @relation(fields: [userId], references: [id])
+  source    PaymentSource @relation(fields: [sourceId], references: [id])
+  fundOrder FundOrder?    @relation(fields: [fundOrderId], references: [id])
+  roundUps  RoundUp[]
 
   @@unique([batchId, userId])
+  @@index([fundOrderId])
   @@index([batchId, status])
   @@map("debit_instructions")
 }
@@ -443,10 +452,11 @@ model FundOrder {
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz
 
-  fund        Fund             @relation(fields: [fundId], references: [id])
-  sweepBatch  SweepBatch?      @relation(fields: [sweepBatchId], references: [id])
+  fund        Fund               @relation(fields: [fundId], references: [id])
+  sweepBatch  SweepBatch?        @relation(fields: [sweepBatchId], references: [id])
   allocations UnitAllocation[]
   withdrawal  Withdrawal?
+  debits      DebitInstruction[]
 
   @@map("fund_orders")
 }
@@ -734,4 +744,32 @@ model AdminUser {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("admin_users")
+}
+
+// ---------- Transactional outbox ----------
+
+enum OutboxStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// Outbound partner calls, written in the same transaction as the intent they carry out
+/// (ARCHITECTURE.md "Outbox pattern"). A dispatcher sends due rows and retries with backoff.
+model OutboxMessage {
+  id            String       @id @default(uuid()) @db.Uuid
+  /// WALLET_DEBIT | FUND_SUBSCRIPTION | …
+  kind          String
+  /// Id of the row the call is for (debit instruction, fund order).
+  refId         String       @map("ref_id") @db.Uuid
+  payload       Json         @default("{}")
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now()) @map("next_attempt_at") @db.Timestamptz
+  lastError     String?      @map("last_error")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  sentAt        DateTime?    @map("sent_at") @db.Timestamptz
+
+  @@index([status, nextAttemptAt])
+  @@map("outbox_messages")
 }

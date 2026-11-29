@@ -1016,6 +1016,75 @@
           "admin"
         ]
       }
+    },
+    "/admin/v1/sweeps": {
+      "get": {
+        "operationId": "AdminSweepsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recent sweep batches with totals",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/v1/sweeps/{id}": {
+      "get": {
+        "operationId": "AdminSweepsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Batch detail: debits by status, fund orders",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/v1/sweeps/run": {
+      "post": {
+        "operationId": "AdminSweepsController_run",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run (or resume) this week's sweep now. Idempotent; audited.",
+        "tags": [
+          "admin"
+        ]
+      }
     }
   },
   "info": {

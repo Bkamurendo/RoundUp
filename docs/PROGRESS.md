@@ -142,8 +142,40 @@ reversal freeing cap, pause/resume, 30 concurrent deliveries never exceeding the
 pre-link transactions, settings validation, pagination. Verified live with `pnpm dev`:
 20 generated transactions → 12 round-ups, US$7.50.
 
+## M6 — Weekly sweep and investment ✅ (2026-11-29)
+
+- **Weekly sweep:** a BullMQ job scheduler (`SWEEP_CRON`, Harare) creates one `SweepBatch` per
+  business week and plans each user with domain `planUserSweep`: whole round-ups oldest first +
+  top-up, US$1 minimum, KYC monthly allowance, pause → debit instruction or roll-over.
+- **Debits via the transactional outbox,** to the fund collection account (no custody).
+  Results by webhook: success marks round-ups SWEPT and posts the debit journal; failure retries
+  once after 24 h with a new key, then rolls over; the user is notified.
+- **Fund subscription per batch** once no debit is in flight (late orders for retried debits).
+  The confirmation webhook allocates units exactly (domain `allocateUnits`), posts unit
+  allocations, records the fund price, notifies users and closes the batch. A rejected order is
+  audited and left for ops.
+- **Admin:** `GET /admin/v1/sweeps`, `GET /admin/v1/sweeps/:id`, `POST /admin/v1/sweeps/run`
+  (OPS, audited).
+- Round-ups inside an in-flight debit are protected from reversal/unlink cancellation.
+
+Tests: domain 143 (+10, incl. a `planUserSweep` property test), API 109 (+10 sweep tests on a
+dedicated database, because the sweep acts on all users). M6 acceptance
+(`apps/api/test/sweep.int.test.ts`):
+
+- Three users are swept and invested in one order; allocated units equal units issued exactly;
+  the ledger is fully balanced.
+- Re-running the batch twice, re-dispatching the outbox and re-delivering every debit webhook
+  leaves exactly one partner debit per user.
+- A failed debit is retried with a new key, rolls over, and is swept the next week.
+- A late order follows a successful retry.
+- Also covered: minimum roll-over, tier limit (whole round-ups), pause, fund rejection,
+  concurrent runs, scheduler registration and the admin endpoints.
+
+Verified live with `pnpm dev`: US$1.90 of round-ups + US$1.65 top-up → one US$3.55 debit →
+3.532312 units allocated, SMS sent, pending back to zero.
+
 ### Open items for the product owner
 
-- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55).
+- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65).
 - Weekly round-up cap maximum per KYC tier — provisional US$25 / US$250 (DECISIONS #52).
 - The example week used by the M5 test is provisional (DECISIONS #51).

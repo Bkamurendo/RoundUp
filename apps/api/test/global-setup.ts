@@ -15,6 +15,8 @@ declare module 'vitest' {
   export interface ProvidedContext {
     databaseUrl: string;
     redisUrl: string;
+    /** A second, separate database for tests that act on *all* users (e.g. the weekly sweep). */
+    isolatedDatabaseUrl: string;
   }
 }
 
@@ -109,17 +111,23 @@ export default async function setup(project: TestProject): Promise<() => Promise
     redisUrl ??= LOCAL_REDIS;
   }
 
-  await ensureDatabase(databaseUrl);
-  execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-    cwd: resolve(__dirname, '..'),
-    env: { ...process.env, DATABASE_URL: databaseUrl },
-    stdio: 'ignore',
-  });
+  const isolated = new URL(databaseUrl);
+  isolated.pathname = `${isolated.pathname}_isolated`;
+  const isolatedDatabaseUrl = isolated.toString();
+  for (const url of [databaseUrl, isolatedDatabaseUrl]) {
+    await ensureDatabase(url);
+    execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
+      cwd: resolve(__dirname, '..'),
+      env: { ...process.env, DATABASE_URL: url },
+      stdio: 'ignore',
+    });
+  }
   const redis = new Redis(redisUrl);
   await redis.flushdb();
   await redis.quit();
 
   project.provide('databaseUrl', databaseUrl);
   project.provide('redisUrl', redisUrl);
+  project.provide('isolatedDatabaseUrl', isolatedDatabaseUrl);
   return stop;
 }

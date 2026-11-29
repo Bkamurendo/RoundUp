@@ -10,8 +10,10 @@ import { HealthController } from './health/health.controller.js';
 import { InfraModule } from './infra/infra.module.js';
 import { KycModule } from './kyc/kyc.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { OutboxModule } from './outbox/outbox.module.js';
 import { RoundUpsModule } from './roundups/roundups.module.js';
 import { SourcesModule } from './sources/sources.module.js';
+import { SweepModule } from './sweep/sweep.module.js';
 import { UsersModule } from './users/users.module.js';
 import { WebhooksModule } from './webhooks/webhooks.module.js';
 
@@ -26,12 +28,14 @@ export class AppModule {
         AuditModule,
         AdaptersModule,
         ComplianceModule,
+        OutboxModule,
         NotificationsModule,
         AuthModule,
         UsersModule,
         KycModule,
         SourcesModule,
         RoundUpsModule,
+        SweepModule,
         WebhooksModule,
         AdminModule,
       ],

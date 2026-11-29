@@ -185,3 +185,41 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
 58. **Mock partner ids are random, scenario choices seeded.** A restarted mock reused refs from
     its seed and collided with stored references (a real bug found in the live check). Ids are
     now always fresh; transaction mixes stay reproducible from the seed.
+
+## 2026-11-29 — M6
+
+59. **One debit per user per batch, from the primary source** (earliest linked active source),
+    covering round-ups from all of the user's sources plus the top-up. Matches the
+    `sweep:{batchId}:{userId}` key in ARCHITECTURE.md. **[confirm]** (alternative: one debit per
+    source).
+60. **Round-ups are never split across debits:** they are taken whole, oldest first, while they fit
+    the KYC monthly allowance; the rest roll over (strict order, so a later small one doesn't
+    jump the queue). The top-up fills what's left. "Invested this month" counts every debit
+    instructed in the Harare business month that hasn't rolled over.
+61. **Paused users are not debited;** their round-ups roll over. Pause means no money moves.
+    **[confirm]**
+62. **Retry attempts use their own idempotency key** (`…:retry1`). A retry is a new debit at the
+    partner, while re-sending the same attempt (e.g. after a timeout) reuses that attempt's key,
+    so the partner never debits twice. One retry after `DEBIT_RETRY_HOURS`, then roll over (round-ups
+    back to the pool, user notified).
+63. **Ordering cut-off = no debit in flight.** When no debit is PENDING/SENT, successful,
+    not-yet-ordered debits become one subscription order. Debits waiting for their 24 h retry
+    don't hold up everyone else's investment; if a retry succeeds, a second ("late") order
+    follows in the same batch (`SweepBatch` gained `ALLOCATED → ORDERING`). The batch closes when
+    every debit is final and every order is confirmed.
+64. **Transactional outbox** for partner calls (debits, subscriptions): written in the same
+    transaction as the intent and dispatched with a lease (`FOR UPDATE SKIP LOCKED`) and backoff.
+    Dead letters after 10 attempts. Partner results arriving before we recorded the request are
+    retried by the webhook queue.
+65. **Fund order rejection is left to ops** (M8 console): the order is REJECTED and audited, the
+    batch stays ORDERING, and the ledger keeps the money IN_TRANSIT_TO_FUND (it sits at the fund's
+    collection account, never with us). **[confirm]** the operational procedure with the fund
+    manager.
+66. **Round-ups inside an in-flight debit are frozen:** reversals (`REVERSAL_IN_SWEEP`) and unlink
+    cancellations skip them, so the ledger can't release more than was debited. Netting is still
+    #55.
+67. **Scheduler:** a BullMQ job scheduler fires `SWEEP_CRON` in `TZ_BUSINESS` (Friday 09:00 Harare).
+    The batch is unique per business week, so duplicate or concurrent runs are harmless (tested).
+    Ops can trigger or resume via `POST /admin/v1/sweeps/run`.
+68. **Allocation dust:** if a user's share is under one micro-unit, only the cash leg is posted
+    (no zero-unit holding). Unrealistic at a US$1 minimum, but handled.
