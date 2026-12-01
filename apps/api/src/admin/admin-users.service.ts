@@ -228,18 +228,29 @@ export class AdminUsersService {
   /** Counts for the console home page. */
   async overview() {
     const overdueBefore = new Date(Date.now() - 24 * 3_600_000);
-    const [kycQueue, amlOpen, breaksOpen, ticketsOpen, ticketsOverdue, wdNeedsOps, batches] =
-      await Promise.all([
-        this.prisma.kycCase.count({ where: { status: 'NEEDS_REVIEW' } }),
-        this.prisma.amlAlert.count({ where: { status: 'OPEN' } }),
-        this.prisma.reconciliationBreak.count({ where: { status: 'OPEN' } }),
-        this.prisma.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
-        this.prisma.supportTicket.count({
-          where: { status: 'OPEN', firstResponseAt: null, openedAt: { lt: overdueBefore } },
-        }),
-        this.prisma.withdrawal.count({ where: { status: 'FAILED', payoutCents: { not: null } } }),
-        this.prisma.sweepBatch.findMany({ orderBy: { scheduledFor: 'desc' }, take: 3 }),
-      ]);
+    const [
+      kycQueue,
+      amlOpen,
+      breaksOpen,
+      ticketsOpen,
+      ticketsOverdue,
+      wdNeedsOps,
+      batches,
+      outboxFailed,
+      webhooksFailed,
+    ] = await Promise.all([
+      this.prisma.kycCase.count({ where: { status: 'NEEDS_REVIEW' } }),
+      this.prisma.amlAlert.count({ where: { status: 'OPEN' } }),
+      this.prisma.reconciliationBreak.count({ where: { status: 'OPEN' } }),
+      this.prisma.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
+      this.prisma.supportTicket.count({
+        where: { status: 'OPEN', firstResponseAt: null, openedAt: { lt: overdueBefore } },
+      }),
+      this.prisma.withdrawal.count({ where: { status: 'FAILED', payoutCents: { not: null } } }),
+      this.prisma.sweepBatch.findMany({ orderBy: { scheduledFor: 'desc' }, take: 3 }),
+      this.prisma.outboxMessage.count({ where: { status: 'FAILED' } }),
+      this.prisma.webhookEvent.count({ where: { status: 'FAILED' } }),
+    ]);
     return {
       kycQueue,
       amlOpen,
@@ -247,6 +258,9 @@ export class AdminUsersService {
       ticketsOpen,
       ticketsOverdue,
       withdrawalsNeedingOps: wdNeedsOps,
+      // Dead letters: partner calls / webhooks that exhausted their retries (RUNBOOKS.md).
+      outboxFailed,
+      webhooksFailed,
       recentBatches: batches.map((b) => ({ id: b.id, weekKey: b.weekKey, status: b.status })),
     };
   }

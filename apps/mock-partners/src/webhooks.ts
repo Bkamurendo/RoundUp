@@ -17,6 +17,7 @@ export type Channel = 'wallet' | 'fund' | 'kyc';
 /** Signs and delivers webhooks to the platform, with retries and a delivery log. */
 export class WebhookDispatcher {
   readonly deliveries: Delivery[] = [];
+  private readonly sentIds = new Set<string>();
   private readonly timers = new Set<NodeJS.Timeout>();
 
   constructor(private readonly opts: MockOptions) {}
@@ -38,7 +39,9 @@ export class WebhookDispatcher {
   ): Promise<string> {
     const body = JSON.stringify({ type, occurredAt: new Date().toISOString(), data });
     const url = this.url(channel);
-    const redelivery = this.deliveries.some((d) => d.eventId === eventId);
+    // O(1): a load test sends 100,000+ events.
+    const redelivery = this.sentIds.has(eventId);
+    this.sentIds.add(eventId);
     const record: Delivery = {
       eventId,
       type,
@@ -77,6 +80,12 @@ export class WebhookDispatcher {
       fn().catch(() => undefined);
     }, ms);
     this.timers.add(t);
+  }
+
+  /** Forget the delivery log (POST /mock/reset). */
+  resetLog(): void {
+    this.deliveries.length = 0;
+    this.sentIds.clear();
   }
 
   get pending(): number {

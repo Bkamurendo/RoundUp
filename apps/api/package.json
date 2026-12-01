@@ -16,7 +16,8 @@
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
     "openapi": "pnpm build && node dist/openapi.js",
-    "admin:create": "tsx src/admin/create-admin.ts"
+    "admin:create": "tsx src/admin/create-admin.ts",
+    "load:sweep": "vitest run --config vitest.load.config.mts"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",

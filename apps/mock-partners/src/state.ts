@@ -115,7 +115,7 @@ export class MockState {
       payoutFailures: 0,
     };
     this.rng = new Rng(this.opts.seed);
-    this.webhooks.deliveries.length = 0;
+    this.webhooks.resetLog();
   }
 }
 

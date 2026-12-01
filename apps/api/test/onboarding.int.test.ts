@@ -120,13 +120,14 @@ describe('M2 acceptance: sign up via OTP, set PIN, accept consents — audited',
 
   it('records the OTP notification without its code', async () => {
     const phone = randomPhone();
+    const since = new Date();
     const code = await requestOtp(t, phone);
-    const n = await t.prisma.notification.findFirst({
-      where: { template: 'OTP' },
-      orderBy: { createdAt: 'desc' },
+    // Other test files share the database and send OTPs too: check every recent OTP record.
+    const rows = await t.prisma.notification.findMany({
+      where: { template: 'OTP', createdAt: { gte: since } },
     });
-    expect(n).toMatchObject({ channel: 'SMS', status: 'SENT' });
-    expect(JSON.stringify(n)).not.toContain(code);
+    expect(rows).toContainEqual(expect.objectContaining({ channel: 'SMS', status: 'SENT' }));
+    expect(JSON.stringify(rows)).not.toContain(code);
   });
 
   it('signs an existing user back in, alerting only on a new device', async () => {

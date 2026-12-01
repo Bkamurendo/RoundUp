@@ -384,3 +384,23 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
       scans full history. The admin and mobile end-to-end tests run in their own job after the
       main checks, with Playwright installed in CI only (pinned to the version used here);
       screenshots are uploaded as an artifact.
+104.  **Weekly sweep at 100,000 users (2026-12-01).** The load test (`docs/LOAD_TEST.md`) found
+      the sweep would not finish at scale. Changes:
+      - **Outbox:** drains continuously instead of 50 messages per 5-second poll (about 2.5 h for
+        100k debits), with `OUTBOX_CONCURRENCY` calls in parallel.
+      - **Planning:** `SWEEP_PLAN_CONCURRENCY` users at once.
+      - **Order readiness:** "anything still in flight?" is an indexed probe, not a load of every
+        debit after each debit result (quadratic).
+      - **Allocation:** after the fund confirms, units are allocated in chunks of 2,000 users per
+        transaction (one transaction would exceed the transaction time limit). It is resumable: the
+        split is computed from the stored order, so a retry or the daily reconciliation finishes
+        where it stopped without double-posting.
+      - **Ledger:** writes journals in bulk (`postMany`).
+      - **Indexes:** missing ones added (debit lookups by partner reference and by user/month).
+        Pool size and concurrencies are config (`DATABASE_POOL_SIZE`, `OUTBOX_*`, `WEBHOOK_CONCURRENCY`,
+        `NOTIFY_CONCURRENCY`).
+105.  **Dead letters are visible and can be retried (2026-12-01).** A partner outage longer than
+      about 1.5 h dead-letters outgoing calls, and webhooks that fail 5 times are parked. The console
+      Overview shows waiting and failed counts. `POST /admin/v1/ops/requeue` (OPS, reason, audited)
+      puts them back; this is safe because handlers are idempotent and partner calls reuse their
+      idempotency keys (`docs/RUNBOOKS.md`).

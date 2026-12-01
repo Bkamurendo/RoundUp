@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ActionForm, Notice, one, Reason } from '../../components/forms';
 import { apiGet } from '../../lib/api';
 
 interface Overview {
@@ -9,10 +10,26 @@ interface Overview {
   ticketsOverdue: number;
   withdrawalsNeedingOps: number;
   recentBatches: { id: string; weekKey: string; status: string }[];
+  outboxFailed: number;
+  webhooksFailed: number;
 }
 
-export default async function OverviewPage() {
-  const o = await apiGet<Overview>('/admin/v1/overview');
+interface Queues {
+  outbox: { pending: number; failed: number; oldestPendingAt: string | null };
+  webhooks: { failed: number; waiting: number };
+}
+
+export default async function OverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const [o, q] = await Promise.all([
+    apiGet<Overview>('/admin/v1/overview'),
+    apiGet<Queues>('/admin/v1/ops/queues'),
+  ]);
+  const deadLetters = o.outboxFailed + o.webhooksFailed;
   const tiles: [string, number, string, boolean][] = [
     ['KYC cases to review', o.kycQueue, '/kyc', o.kycQueue > 0],
     ['Open AML alerts', o.amlOpen, '/aml', o.amlOpen > 0],
@@ -25,6 +42,7 @@ export default async function OverviewPage() {
       '/withdrawals',
       o.withdrawalsNeedingOps > 0,
     ],
+    ['Failed partner calls and webhooks', deadLetters, '/', deadLetters > 0],
   ];
   return (
     <>
@@ -37,6 +55,45 @@ export default async function OverviewPage() {
           </Link>
         ))}
       </div>
+      <h2>Partner queues</h2>
+      <Notice ok={one(sp.ok)} error={one(sp.error)} />
+      <table data-testid="queues">
+        <thead>
+          <tr>
+            <th>Queue</th>
+            <th>Waiting</th>
+            <th>Failed (gave up retrying)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Calls to partners (debits, fund orders)</td>
+            <td>
+              {q.outbox.pending}
+              {q.outbox.oldestPendingAt
+                ? ` (oldest ${new Date(q.outbox.oldestPendingAt).toLocaleString('en-GB', { timeZone: 'Africa/Harare' })})`
+                : ''}
+            </td>
+            <td>{q.outbox.failed}</td>
+          </tr>
+          <tr>
+            <td>Webhooks from partners</td>
+            <td>{q.webhooks.waiting}</td>
+            <td>{q.webhooks.failed}</td>
+          </tr>
+        </tbody>
+      </table>
+      {deadLetters > 0 ? (
+        <ActionForm
+          path="/admin/v1/ops/requeue"
+          back="/"
+          done="Failed items queued again"
+          submit="Retry all failed"
+        >
+          <Reason placeholder="Reason, e.g. wallet outage resolved (audited)" />
+        </ActionForm>
+      ) : null}
+      <p className="muted">Runbook: docs/RUNBOOKS.md, "Partner outage".</p>
       <h2>Recent sweep batches</h2>
       <table>
         <thead>

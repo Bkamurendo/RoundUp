@@ -34,6 +34,7 @@ import {
 } from '../adapters/adapters.module.js';
 import { AuditService } from '../audit/audit.service.js';
 import { ComplianceService } from '../compliance/compliance.service.js';
+import { mapLimit } from '../common/concurrency.js';
 import { APP_CONFIG } from '../config.module.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { DebitInstruction, OutboxMessage, SweepBatch } from '../generated/prisma/client.js';
@@ -48,6 +49,8 @@ export const OUTBOX_WALLET_DEBIT = 'WALLET_DEBIT';
 export const OUTBOX_FUND_SUBSCRIPTION = 'FUND_SUBSCRIPTION';
 
 const IN_FLIGHT = ['PENDING', 'SENT'] as const;
+/** Users allocated per transaction when a fund order is confirmed. */
+const ALLOCATION_CHUNK = 2000;
 const FINAL = ['SUCCEEDED', 'ROLLED_OVER'] as const;
 
 /** Thrown when a partner result arrives before we recorded the request; the queue retries. */
@@ -73,6 +76,8 @@ type PlanOutcome = {
  */
 @Injectable()
 export class SweepService implements OnModuleInit {
+  /** Users allocated per transaction (smaller in tests that interrupt an allocation). */
+  allocationChunk = ALLOCATION_CHUNK;
   private readonly logger = new Logger('Sweep');
 
   constructor(
@@ -112,8 +117,13 @@ export class SweepService implements OnModuleInit {
 
     const outcomes: PlanOutcome[] = [];
     if (batch.status === 'OPEN') {
-      for (const userId of await this.candidates(batch.id))
-        outcomes.push(await this.planUser(batch, userId, now));
+      // Users are independent (each plan locks only that user), so plan several at once.
+      const b = batch;
+      outcomes.push(
+        ...(await mapLimit(await this.candidates(b.id), this.config.SWEEP_PLAN_CONCURRENCY, (id) =>
+          this.planUser(b, id, now),
+        )),
+      );
       await this.prisma.sweepBatch.updateMany({
         where: { id: batch.id, status: 'OPEN' },
         data: {
@@ -464,18 +474,35 @@ export class SweepService implements OnModuleInit {
    * everything is final and allocated. Serialised per batch.
    */
   async maybeOrder(batchId: string): Promise<string> {
+    // Fast path without the batch lock: while debits are in flight (most of a sweep), there is
+    // nothing to do. Every debit result calls this; 100,000 of them must not queue on the lock.
+    // Re-checked under the lock below, so a stale answer here only means "check again later",
+    // and the last debit result to finish always sees none in flight.
+    const busy = await this.prisma.debitInstruction.findFirst({
+      where: { batchId, status: { in: [...IN_FLIGHT] } },
+      select: { id: true },
+    });
+    if (busy) return 'NO_ORDER';
     const created = await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, `batch:${batchId}`);
       const batch = await tx.sweepBatch.findUniqueOrThrow({ where: { id: batchId } });
       if (batch.status === 'OPEN' || batch.status === 'CLOSED') return null;
-      const debits = await tx.debitInstruction.findMany({ where: { batchId } });
-      if (debits.some((d) => (IN_FLIGHT as readonly string[]).includes(d.status))) return null;
+      // Called after every debit result, so this must not scan the batch: an indexed probe.
+      const inFlight = await tx.debitInstruction.findFirst({
+        where: { batchId, status: { in: [...IN_FLIGHT] } },
+        select: { id: true },
+      });
+      if (inFlight) return null;
 
-      const ready = debits.filter((d) => d.status === 'SUCCEEDED' && !d.fundOrderId);
+      // Lock the successful, unordered debits so the order covers exactly these rows.
+      const ready = await tx.$queryRaw<{ id: string; amount_cents: bigint }[]>`
+        SELECT id, amount_cents FROM debit_instructions
+        WHERE batch_id = ${batchId}::uuid AND status = 'SUCCEEDED' AND fund_order_id IS NULL
+        FOR UPDATE`;
       if (ready.length > 0) {
         const fund = await this.funds.activeFund();
         const seq = (await tx.fundOrder.count({ where: { sweepBatchId: batchId } })) + 1;
-        const amount = ready.reduce((a, d) => a + d.amountCents, 0n);
+        const amount = ready.reduce((a, d) => a + d.amount_cents, 0n);
         const order = await tx.fundOrder.create({
           data: {
             fundId: fund.id,
@@ -485,10 +512,10 @@ export class SweepService implements OnModuleInit {
             idempotencyKey: `sub:${batchId}:${seq}`,
           },
         });
-        await tx.debitInstruction.updateMany({
-          where: { id: { in: ready.map((d) => d.id) } },
-          data: { fundOrderId: order.id },
-        });
+        const readyIds = ready.map((d) => d.id);
+        await tx.$executeRaw`
+          UPDATE debit_instructions SET fund_order_id = ${order.id}::uuid, updated_at = now()
+          WHERE id = ANY(${readyIds}::uuid[])`;
         await this.outbox.enqueue(tx, OUTBOX_FUND_SUBSCRIPTION, order.id);
         await this.moveBatch(tx, batch.status, 'ORDERING', batchId);
         await this.audit.record(
@@ -504,10 +531,20 @@ export class SweepService implements OnModuleInit {
         return order.id;
       }
 
-      const allFinal = debits.every((d) => (FINAL as readonly string[]).includes(d.status));
+      const allFinal = !(await tx.debitInstruction.findFirst({
+        where: { batchId, status: { notIn: [...FINAL] } },
+        select: { id: true },
+      }));
       const orders = await tx.fundOrder.findMany({ where: { sweepBatchId: batchId } });
       // Orders superseded by an ops resubmission no longer carry any debit and don't block closing.
-      const live = new Set(debits.map((d) => d.fundOrderId).filter(Boolean));
+      const live = new Set(
+        (
+          await tx.debitInstruction.groupBy({
+            by: ['fundOrderId'],
+            where: { batchId, fundOrderId: { not: null } },
+          })
+        ).map((g) => g.fundOrderId),
+      );
       const ordersDone = orders
         .filter((o) => live.has(o.id))
         .every((o) => o.status === 'CONFIRMED');
@@ -559,7 +596,15 @@ export class SweepService implements OnModuleInit {
     });
   }
 
-  /** Fund confirmed units at a price → allocate to users exactly, post ledger, notify. */
+  /**
+   * Fund confirmed units at a price → allocate to users exactly, post ledger, notify.
+   *
+   * Built for a whole week's batch (100,000+ users, docs/LOAD_TEST.md): the order is confirmed
+   * in one short transaction, then allocations are written in chunks, each its own transaction
+   * under the batch lock. The split is computed from the stored order (units) and its debits, so
+   * it is the same on every run: if processing stops part-way, the redelivered or retried event
+   * resumes with the users not yet allocated.
+   */
   async onOrderConfirmed(
     fundId: string,
     partnerRef: string,
@@ -568,93 +613,191 @@ export class SweepService implements OnModuleInit {
   ): Promise<string> {
     const order = await this.prisma.fundOrder.findFirst({ where: { fundId, partnerRef } });
     if (!order) throw new NotReadyYet('fund order not found for confirmation (will retry)');
-    if (order.status === 'CONFIRMED') return 'ALREADY_CONFIRMED';
-    if (order.status !== 'SUBMITTED')
-      throw new NotReadyYet(`order is ${order.status} (will retry)`);
     if (order.type !== 'SUBSCRIPTION') return 'NOT_A_SUBSCRIPTION'; // redemptions: M7
+    if (order.status !== 'SUBMITTED' && order.status !== 'CONFIRMED')
+      throw new NotReadyYet(`order is ${order.status} (will retry)`);
 
-    const issued = parseUnits(units);
-    const unitPrice = parsePrice(price);
-    const allocations = await this.prisma.$transaction(async (tx) => {
-      await this.lock(tx, `batch:${order.sweepBatchId}`);
-      const moved = await tx.fundOrder.updateMany({
-        where: { id: order.id, status: 'SUBMITTED' },
-        data: {
-          status: 'CONFIRMED',
-          units: formatUnits(issued),
-          price: unitPrice,
-          confirmedAt: new Date(),
-        },
-      });
-      if (moved.count !== 1) return [];
-      const debits = await tx.debitInstruction.findMany({
-        where: { fundOrderId: order.id },
-        orderBy: { userId: 'asc' },
-      });
-      const allocs = allocateUnits(
-        debits.map((d) => ({ userId: d.userId, amountCents: d.amountCents })),
-        issued,
-      );
-      for (const a of allocs) {
-        await tx.unitAllocation.create({
+    if (order.status === 'SUBMITTED') {
+      const issued = parseUnits(units);
+      const unitPrice = parsePrice(price);
+      await this.prisma.$transaction(async (tx) => {
+        await this.lock(tx, `batch:${order.sweepBatchId}`);
+        const moved = await tx.fundOrder.updateMany({
+          where: { id: order.id, status: 'SUBMITTED' },
           data: {
-            fundOrderId: order.id,
-            userId: a.userId,
-            amountCents: a.amountCents,
-            units: formatUnits(a.units),
+            status: 'CONFIRMED',
+            units: formatUnits(issued),
+            price: unitPrice,
+            confirmedAt: new Date(),
           },
         });
-        const ref = { journalId: randomUUID(), refType: 'UNIT_ALLOCATION', refId: order.id };
-        await this.ledger.post(
-          tx,
-          a.units > 0n
-            ? postUnitsAllocated(ref, a.userId, a.amountCents, a.units)
-            : // Dust (no whole micro-unit): clear the cash leg only.
-              createJournal({
-                ...ref,
-                postings: [
-                  { account: userAccount(a.userId, 'IN_TRANSIT_TO_FUND'), amount: -a.amountCents },
-                  { account: systemAccount('EXTERNAL_USER_FUNDS'), amount: a.amountCents },
-                ],
-              }),
+        if (moved.count !== 1) return;
+        const priceDate = new Date(
+          `${businessDate(new Date(), this.config.TZ_BUSINESS)}T00:00:00Z`,
         );
-      }
-      const priceDate = new Date(`${businessDate(new Date(), this.config.TZ_BUSINESS)}T00:00:00Z`);
-      // The price the fund actually dealt at is authoritative for the day: it replaces any
-      // earlier (e.g. published or seeded) price, so valuations match what users can redeem.
-      await tx.fundPrice.upsert({
-        where: { fundId_priceDate: { fundId, priceDate } },
-        update: { pricePerUnit: unitPrice, source: 'FUND_ORDER' },
-        create: { fundId, priceDate, pricePerUnit: unitPrice, source: 'FUND_ORDER' },
+        // The price the fund actually dealt at is authoritative for the day: it replaces any
+        // earlier (e.g. published or seeded) price, so valuations match what users can redeem.
+        await tx.fundPrice.upsert({
+          where: { fundId_priceDate: { fundId, priceDate } },
+          update: { pricePerUnit: unitPrice, source: 'FUND_ORDER' },
+          create: { fundId, priceDate, pricePerUnit: unitPrice, source: 'FUND_ORDER' },
+        });
+        await this.audit.record(
+          {
+            actorType: 'SYSTEM',
+            action: 'FUND_ORDER_CONFIRMED',
+            entity: 'FundOrder',
+            entityId: order.id,
+            after: { units: formatUnits(issued), price: unitPrice },
+          },
+          tx,
+        );
       });
-      const batch = order.sweepBatchId
-        ? await tx.sweepBatch.findUniqueOrThrow({ where: { id: order.sweepBatchId } })
-        : null;
-      if (batch) await this.moveBatch(tx, batch.status, 'ALLOCATED', batch.id);
-      await this.audit.record(
-        {
-          actorType: 'SYSTEM',
-          action: 'FUND_ORDER_CONFIRMED',
-          entity: 'FundOrder',
-          entityId: order.id,
-          after: { units: formatUnits(issued), price: unitPrice, users: allocs.length },
-        },
-        tx,
-      );
-      return allocs;
-    });
+    }
+    const allocated = await this.allocate(order.id);
+    if (order.sweepBatchId) await this.maybeOrder(order.sweepBatchId);
+    return allocated > 0 ? 'UNITS_ALLOCATED' : 'ALREADY_CONFIRMED';
+  }
 
-    for (const a of allocations) {
-      const user = await this.prisma.user.findUniqueOrThrow({ where: { id: a.userId } });
+  /**
+   * Finish allocations left incomplete (e.g. a worker stopped mid-way). Run by the daily
+   * reconciliation; normally there is nothing to do. Returns users allocated.
+   */
+  async resumeAllocations(): Promise<number> {
+    const incomplete = await this.prisma.$queryRaw<{ id: string; sweep_batch_id: string | null }[]>`
+      SELECT o.id, o.sweep_batch_id FROM fund_orders o
+      WHERE o.type = 'SUBSCRIPTION' AND o.status = 'CONFIRMED'
+        AND (SELECT count(*) FROM debit_instructions d WHERE d.fund_order_id = o.id)
+          > (SELECT count(*) FROM unit_allocations a WHERE a.fund_order_id = o.id)`;
+    let n = 0;
+    for (const o of incomplete) {
+      n += await this.allocate(o.id);
+      if (o.sweep_batch_id) await this.maybeOrder(o.sweep_batch_id);
+    }
+    return n;
+  }
+
+  /** Allocate a confirmed order's units to its users (resumable). Returns users newly allocated. */
+  private async allocate(orderId: string): Promise<number> {
+    const order = await this.prisma.fundOrder.findUniqueOrThrow({ where: { id: orderId } });
+    if (order.status !== 'CONFIRMED' || order.units === null) return 0;
+    const debits = await this.prisma.debitInstruction.findMany({
+      where: { fundOrderId: order.id },
+      orderBy: { userId: 'asc' },
+      select: { userId: true, amountCents: true },
+    });
+    const allocs = allocateUnits(debits, parseUnits(order.units.toFixed(6)));
+    const done = new Set(
+      (
+        await this.prisma.unitAllocation.findMany({
+          where: { fundOrderId: order.id },
+          select: { userId: true },
+        })
+      ).map((a) => a.userId),
+    );
+    const todo = allocs.filter((a) => !done.has(a.userId));
+
+    let newly = 0;
+    for (let i = 0; i < todo.length; i += this.allocationChunk) {
+      const chunk = todo.slice(i, i + this.allocationChunk);
+      const written = await this.prisma.$transaction(
+        async (tx) => {
+          await this.lock(tx, `batch:${order.sweepBatchId}`);
+          // Re-check under the lock: another worker may have written this chunk meanwhile.
+          const already = new Set(
+            (
+              await tx.unitAllocation.findMany({
+                where: { fundOrderId: order.id, userId: { in: chunk.map((a) => a.userId) } },
+                select: { userId: true },
+              })
+            ).map((a) => a.userId),
+          );
+          const fresh = chunk.filter((a) => !already.has(a.userId));
+          if (fresh.length === 0) return [];
+          await tx.unitAllocation.createMany({
+            data: fresh.map((a) => ({
+              fundOrderId: order.id,
+              userId: a.userId,
+              amountCents: a.amountCents,
+              units: formatUnits(a.units),
+            })),
+          });
+          await this.ledger.postMany(
+            tx,
+            fresh.map((a) => {
+              const ref = { journalId: randomUUID(), refType: 'UNIT_ALLOCATION', refId: order.id };
+              return a.units > 0n
+                ? postUnitsAllocated(ref, a.userId, a.amountCents, a.units)
+                : // Dust (no whole micro-unit): clear the cash leg only.
+                  createJournal({
+                    ...ref,
+                    postings: [
+                      {
+                        account: userAccount(a.userId, 'IN_TRANSIT_TO_FUND'),
+                        amount: -a.amountCents,
+                      },
+                      { account: systemAccount('EXTERNAL_USER_FUNDS'), amount: a.amountCents },
+                    ],
+                  });
+            }),
+          );
+          return fresh;
+        },
+        { timeout: 60_000 },
+      );
+      newly += written.length;
+      await this.notifyInvested(written);
+    }
+
+    if (newly > 0 || todo.length === 0) {
+      await this.prisma.$transaction(async (tx) => {
+        await this.lock(tx, `batch:${order.sweepBatchId}`);
+        const batch = order.sweepBatchId
+          ? await tx.sweepBatch.findUniqueOrThrow({ where: { id: order.sweepBatchId } })
+          : null;
+        if (batch && batch.status === 'ORDERING') {
+          await this.moveBatch(tx, batch.status, 'ALLOCATED', batch.id);
+        }
+        if (newly > 0) {
+          await this.audit.record(
+            {
+              actorType: 'SYSTEM',
+              action: 'UNITS_ALLOCATED',
+              entity: 'FundOrder',
+              entityId: order.id,
+              after: { users: allocs.length, units: order.units!.toFixed(6) },
+            },
+            tx,
+          );
+        }
+      });
+    }
+    return newly;
+  }
+
+  /** "Your round-ups were invested" SMS for each newly allocated user (bounded concurrency). */
+  private async notifyInvested(
+    allocs: readonly { userId: string; amountCents: bigint; units: bigint }[],
+  ): Promise<void> {
+    if (allocs.length === 0) return;
+    const users = new Map(
+      (
+        await this.prisma.user.findMany({
+          where: { id: { in: allocs.map((a) => a.userId) } },
+          select: { id: true, phoneEnc: true },
+        })
+      ).map((u) => [u.id, u.phoneEnc]),
+    );
+    await mapLimit(allocs, this.config.NOTIFY_CONCURRENCY, async (a) => {
+      const phoneEnc = users.get(a.userId);
+      if (!phoneEnc) return;
       await this.notifications.sendSms({
-        userId: user.id,
-        phone: this.crypto.decrypt(user.phoneEnc),
+        userId: a.userId,
+        phone: this.crypto.decrypt(phoneEnc),
         template: 'SWEEP_INVESTED',
         vars: { amount: formatCents(a.amountCents), units: formatUnits(a.units) },
       });
-    }
-    if (order.sweepBatchId) await this.maybeOrder(order.sweepBatchId);
-    return allocations.length ? 'UNITS_ALLOCATED' : 'ALREADY_CONFIRMED';
+    });
   }
 
   /** Fund refused the order. Money is at the fund's collection account; ops must resolve (M8). */

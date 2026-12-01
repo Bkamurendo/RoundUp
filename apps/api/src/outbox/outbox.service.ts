@@ -6,6 +6,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import type { AppConfig } from '@roundup/shared';
+import { mapLimit } from '../common/concurrency.js';
 import { APP_CONFIG } from '../config.module.js';
 import type { OutboxMessage } from '../generated/prisma/client.js';
 import { PrismaService, type Prisma, type Tx } from '../infra/prisma.service.js';
@@ -72,7 +73,7 @@ export class OutboxService implements OnModuleInit, OnApplicationShutdown {
       return;
     }
     this.running = true;
-    void this.dispatchDue()
+    void this.drain()
       .catch((err: Error) => this.logger.warn(`dispatch failed: ${err.message}`))
       .finally(() => {
         this.running = false;
@@ -83,7 +84,46 @@ export class OutboxService implements OnModuleInit, OnApplicationShutdown {
       });
   }
 
-  /** Claim and process due messages. Returns how many were processed. */
+  /** Queue health for ops (partner outages show up here first). */
+  async stats() {
+    const [pending, failed, oldest] = await Promise.all([
+      this.prisma.outboxMessage.count({ where: { status: 'PENDING' } }),
+      this.prisma.outboxMessage.count({ where: { status: 'FAILED' } }),
+      this.prisma.outboxMessage.findFirst({
+        where: { status: 'PENDING' },
+        orderBy: { createdAt: 'asc' },
+        select: { createdAt: true },
+      }),
+    ]);
+    return { pending, failed, oldestPendingAt: oldest?.createdAt.toISOString() ?? null };
+  }
+
+  /**
+   * Put dead-lettered messages back in the queue (after a partner outage). Safe: handlers are
+   * idempotent and every partner call carries the same idempotency key. Returns how many.
+   */
+  async requeueFailed(): Promise<number> {
+    const res = await this.prisma.outboxMessage.updateMany({
+      where: { status: 'FAILED' },
+      data: { status: 'PENDING', attempts: 0, nextAttemptAt: new Date() },
+    });
+    this.kick();
+    return res.count;
+  }
+
+  /** Keep dispatching while full batches come back (a weekly sweep enqueues one per user). */
+  private async drain(): Promise<void> {
+    const size = this.config.OUTBOX_BATCH_SIZE;
+    while (!this.stopped && (await this.dispatchDue(size)) === size) {
+      /* next batch */
+    }
+  }
+
+  /**
+   * Claim and process due messages, up to OUTBOX_CONCURRENCY at a time. Returns how many were
+   * claimed. Messages for the same intent are never claimed twice at once (the lease), and
+   * handlers are idempotent, so running them in parallel is safe.
+   */
   async dispatchDue(limit = 50): Promise<number> {
     const claimed = await this.prisma.$queryRaw<{ id: string }[]>`
       UPDATE outbox_messages SET next_attempt_at = now() + make_interval(secs => ${LEASE_SECONDS})
@@ -95,7 +135,7 @@ export class OutboxService implements OnModuleInit, OnApplicationShutdown {
         FOR UPDATE SKIP LOCKED
       )
       RETURNING id`;
-    for (const { id } of claimed) await this.processOne(id);
+    await mapLimit(claimed, this.config.OUTBOX_CONCURRENCY, ({ id }) => this.processOne(id));
     return claimed.length;
   }
 

@@ -252,8 +252,36 @@ Passed on repeated runs.
 
 Not yet verified on a physical Android device (no emulator in this environment); see DECISIONS #96.
 
+## M10 — Hardening ✅ (2026-12-01)
+
+- **Employer channel dropped:** this is a personal product (DECISIONS #97). Its unused tables are
+  removed.
+- **Security review:** `docs/SECURITY_REVIEW.md` checks every requirement in
+  `COMPLIANCE_SECURITY.md`. Gaps fixed:
+  - the KYC name is matched against the payment source holder;
+  - data export and account closure (API and app);
+  - fee disclosure;
+  - API and console security headers;
+  - a least-privilege runtime DB role that cannot rewrite the audit log or ledger;
+  - gitleaks secret scanning in CI.
+- **Load test** (`pnpm --filter @roundup/api load:sweep`): 100,000 users swept, invested and
+  allocated with every invariant holding (`docs/LOAD_TEST.md`). The sweep was rebuilt to get
+  there: continuous outbox, parallel planning, O(1) readiness checks, chunked and resumable
+  allocation, bulk ledger writes, missing indexes (DECISIONS #104).
+- **Runbooks:** `docs/RUNBOOKS.md` (failed sweep, partner outage, reconciliation break, deploy
+  and database duties). New console support: partner queue health and an audited "retry all
+  failed" (DECISIONS #105).
+- **CI:** a new job runs the admin and mobile browser tests; screenshots are uploaded.
+
+Pilot-ready checklist: see "Follow-ups" in `docs/SECURITY_REVIEW.md`. Two items block the pilot
+and are operational:
+
+1. run the API as the runtime DB role;
+2. a first restore drill.
+
 ### Open items for the product owner
 
-- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65, #74, #79, #96).
+- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65, #74, #79, #96, #98–#100).
+- Fill in the contacts table in `docs/RUNBOOKS.md`; confirm incident reporting duties.
 - Weekly round-up cap maximum per KYC tier — provisional US$25 / US$250 (DECISIONS #52).
 - The example week used by the M5 test is provisional (DECISIONS #51).

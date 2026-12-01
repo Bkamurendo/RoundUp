@@ -2254,6 +2254,67 @@
         ]
       }
     },
+    "/admin/v1/ops/queues": {
+      "get": {
+        "operationId": "AdminOpsController_queues",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Outgoing partner calls and incoming webhooks: waiting and failed",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/v1/ops/requeue": {
+      "post": {
+        "operationId": "AdminOpsController_requeue",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Retry every failed partner call and webhook (after an outage). Reason; audited",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/v1/sweeps": {
       "get": {
         "operationId": "AdminSweepsController_list",

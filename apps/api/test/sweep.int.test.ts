@@ -448,6 +448,45 @@ describe('sweep rules', () => {
     );
   });
 
+  it('an allocation that stops part-way resumes on retry without double-posting', async () => {
+    const users = [await user(), await user(), await user()];
+    for (const u of users) await spend(u, [260, 1230]); // 40 + 70 = 110 each
+    // One user per transaction, and the second chunk fails once (e.g. the worker died).
+    sweep.allocationChunk = 1;
+    const postMany = ledger.postMany.bind(ledger);
+    let calls = 0;
+    ledger.postMany = async (tx, journals) => {
+      if (journals.some((j) => j.refType === 'UNIT_ALLOCATION') && ++calls === 2)
+        throw new Error('worker stopped');
+      return postMany(tx, journals);
+    };
+    try {
+      const batch = await sweep.runWeeklySweep(friday(12));
+      await waitBatch(batch.id, 'CLOSED'); // the webhook retry resumed the allocation
+      const order = (await t.prisma.fundOrder.findFirst({
+        where: { sweepBatchId: batch.id },
+        include: { allocations: true },
+      }))!;
+      const debits = await t.prisma.debitInstruction.count({ where: { fundOrderId: order.id } });
+      expect(order.allocations).toHaveLength(debits);
+      expect(order.allocations.reduce((s, a) => s + parseUnits(a.units.toFixed(6)), 0n)).toBe(
+        parseUnits(order.units!.toFixed(6)),
+      );
+      for (const u of users) {
+        expect(await bal(u.s.userId, 'IN_TRANSIT_TO_FUND')).toBe(0n);
+        const held = await bal(u.s.userId, 'FUND_UNITS_HELD');
+        const alloc = order.allocations.find((a) => a.userId === u.s.userId)!;
+        expect(held).toBe(parseUnits(alloc.units.toFixed(6))); // posted exactly once
+      }
+      expect(calls).toBeGreaterThan(2);
+      // Nothing left for the daily reconciliation to finish.
+      expect(await sweep.resumeAllocations()).toBe(0);
+    } finally {
+      ledger.postMany = postMany;
+      sweep.allocationChunk = 2000;
+    }
+  });
+
   it('concurrent runs for the same week create one batch and one debit per user', async () => {
     const u = await user();
     await spend(u, [260, 1230]);

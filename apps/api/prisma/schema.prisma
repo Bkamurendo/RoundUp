@@ -201,6 +201,7 @@ model RefreshToken {
   device Device @relation(fields: [deviceId], references: [id])
 
   @@index([familyId])
+  @@index([userId])
   @@map("refresh_tokens")
 }
 
@@ -399,6 +400,9 @@ model DebitInstruction {
   @@unique([batchId, userId])
   @@index([fundOrderId])
   @@index([batchId, status])
+  @@index([userId, createdAt])
+  // Debit results from the partner are matched by its reference.
+  @@index([partnerRef])
   @@map("debit_instructions")
 }
 
@@ -453,6 +457,7 @@ model FundOrder {
   withdrawal  Withdrawal?
   debits      DebitInstruction[]
 
+  @@index([fundId, partnerRef])
   @@map("fund_orders")
 }
 
@@ -468,6 +473,7 @@ model UnitAllocation {
   user      User      @relation(fields: [userId], references: [id])
 
   @@unique([fundOrderId, userId])
+  @@index([userId])
   @@map("unit_allocations")
 }
 

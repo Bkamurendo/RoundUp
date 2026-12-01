@@ -86,6 +86,14 @@ export const envSchema = z
     /** Debits/orders without a result after this long are checked with the partner. */
     RECON_STALE_HOURS: intFromEnv(1).default(24),
 
+    // Throughput (M10 load test, docs/LOAD_TEST.md). Each parallel worker holds a DB connection.
+    DATABASE_POOL_SIZE: intFromEnv(2).default(20),
+    OUTBOX_BATCH_SIZE: intFromEnv(1).default(200),
+    OUTBOX_CONCURRENCY: intFromEnv(1).default(16),
+    SWEEP_PLAN_CONCURRENCY: intFromEnv(1).default(8),
+    WEBHOOK_CONCURRENCY: intFromEnv(1).default(16),
+    NOTIFY_CONCURRENCY: intFromEnv(1).default(10),
+
     // Fund (Phase 1: one fund). Empty = the earliest active fund in the database.
     FUND_ID: z.union([z.uuid(), z.literal('')]).default(''),
     FUND_DOCUMENTS_URL: z.url().default('https://example.invalid/fund-documents'),

@@ -12,7 +12,12 @@ export type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor(@Inject(APP_CONFIG) config: AppConfig) {
-    super({ adapter: new PrismaPg({ connectionString: config.DATABASE_URL }) });
+    super({
+      adapter: new PrismaPg({
+        connectionString: config.DATABASE_URL,
+        max: config.DATABASE_POOL_SIZE,
+      }),
+    });
   }
 
   async onModuleDestroy(): Promise<void> {

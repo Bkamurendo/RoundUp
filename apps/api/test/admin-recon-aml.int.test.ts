@@ -4,6 +4,7 @@ import { businessDate, parseUnits, postDebitSucceeded, postUnitsAllocated } from
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { totpCode, totpStep } from '../src/admin/totp.js';
 import { LedgerService } from '../src/ledger/ledger.service.js';
+import { OutboxService } from '../src/outbox/outbox.service.js';
 import {
   acceptConsents,
   bearer,
@@ -682,5 +683,75 @@ describe('users, audit and support tickets', () => {
       .set(...ops.auth)
       .send({ message: 'late' })
       .expect(409);
+  });
+});
+
+describe('queue health and requeue after a partner outage', () => {
+  it('shows dead letters and requeues them (OPS only, reason, audited)', async () => {
+    t.app.get(OutboxService).register('TEST_NOOP', async () => undefined);
+    const msg = await t.prisma.outboxMessage.create({
+      data: { kind: 'TEST_NOOP', refId: randomUUID(), status: 'FAILED', attempts: 10 },
+    });
+    const occurredAt = new Date().toISOString();
+    const event = await t.prisma.webhookEvent.create({
+      data: {
+        source: 'WALLET',
+        provider: 'mock',
+        eventId: randomUUID(),
+        type: 'UNKNOWN',
+        payload: {},
+        event: { eventId: 'x', type: 'UNKNOWN', occurredAt, rawType: 'test.outage' },
+        status: 'FAILED',
+        attempts: 5,
+      },
+    });
+    const ops = await createAdmin(t, 'OPS');
+    const viewer = await createAdmin(t, 'READ_ONLY');
+
+    const queues = await t.http
+      .get('/admin/v1/ops/queues')
+      .set(...viewer.auth)
+      .expect(200);
+    expect(queues.body.outbox.failed).toBeGreaterThanOrEqual(1);
+    expect(queues.body.webhooks.failed).toBeGreaterThanOrEqual(1);
+    const overview = await t.http
+      .get('/admin/v1/overview')
+      .set(...ops.auth)
+      .expect(200);
+    expect(overview.body.outboxFailed).toBeGreaterThanOrEqual(1);
+
+    const reason = { reason: 'Wallet partner outage resolved, retrying' };
+    await t.http
+      .post('/admin/v1/ops/requeue')
+      .set(...viewer.auth)
+      .send(reason)
+      .expect(403);
+    await t.http
+      .post('/admin/v1/ops/requeue')
+      .set(...ops.auth)
+      .send({ reason: 'short' })
+      .expect(400);
+    const res = await t.http
+      .post('/admin/v1/ops/requeue')
+      .set(...ops.auth)
+      .send(reason)
+      .expect(200);
+    expect(res.body.requeued.outbox).toBeGreaterThanOrEqual(1);
+
+    await waitFor(
+      async () =>
+        (await t.prisma.outboxMessage.findUniqueOrThrow({ where: { id: msg.id } })).status ===
+        'SENT',
+    );
+    await waitFor(
+      async () =>
+        (await t.prisma.webhookEvent.findUniqueOrThrow({ where: { id: event.id } })).status ===
+        'IGNORED',
+    );
+    expect(
+      await t.prisma.auditLog.findFirst({
+        where: { actorId: ops.id, action: 'QUEUES_REQUEUED' },
+      }),
+    ).toMatchObject({ after: expect.objectContaining({ reason: reason.reason }) });
   });
 });

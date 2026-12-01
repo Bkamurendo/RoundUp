@@ -256,6 +256,9 @@ export class ReconciliationService {
         });
       }
     }
+    // Confirmed orders whose unit allocation stopped part-way are finished here.
+    const resumedAllocations = await this.sweep.resumeAllocations();
+    if (resumedAllocations > 0) healed += 1;
     return this.saveReport(
       businessDate(now, this.config.TZ_BUSINESS),
       'PENDING_REQUESTS',
@@ -263,6 +266,7 @@ export class ReconciliationService {
       {
         checkedDebits: debits.length,
         checkedOrders: orders.length,
+        resumedAllocations,
         healed,
       },
     );

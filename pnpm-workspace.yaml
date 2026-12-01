@@ -9,3 +9,7 @@ onlyBuiltDependencies:
   - prisma
 ignoredBuiltDependencies:
   - '@scarf/scarf'
+overrides:
+  # GHSA-7589-6fvf-x4pw (ReDoS) in effect <=3.22.0, pulled in by the Prisma CLI's config loader.
+  # Remove once Prisma depends on a patched version.
+  effect: 3.22.4

@@ -67,7 +67,7 @@ export class WebhookQueueService implements OnModuleInit, OnApplicationShutdown 
           job.attemptsMade + 1,
           job.opts.attempts ?? 1,
         ),
-      { connection: this.connection(), prefix, concurrency: 8 },
+      { connection: this.connection(), prefix, concurrency: this.config.WEBHOOK_CONCURRENCY },
     );
     this.worker.on('error', (err) => this.logger.warn(`worker error: ${err.message}`));
     this.recoverTimer = setInterval(
@@ -90,6 +90,38 @@ export class WebhookQueueService implements OnModuleInit, OnApplicationShutdown 
     });
     for (const e of stuck) await this.enqueue(e.id);
     return stuck.length;
+  }
+
+  /** Webhook events that exhausted their retries (dead letters) and those waiting. */
+  async stats() {
+    const [failed, waiting] = await Promise.all([
+      this.prisma.webhookEvent.count({ where: { status: 'FAILED' } }),
+      this.prisma.webhookEvent.count({ where: { status: 'RECEIVED' } }),
+    ]);
+    return { failed, waiting };
+  }
+
+  /** Re-process dead-lettered events (processing is idempotent). Returns how many. */
+  async requeueFailed(): Promise<number> {
+    let total = 0;
+    for (;;) {
+      const failed = await this.prisma.webhookEvent.findMany({
+        where: { status: 'FAILED' },
+        select: { id: true },
+        take: 500,
+      });
+      if (failed.length === 0) return total;
+      for (const { id } of failed) {
+        // The failed job keeps its id (= event id); remove it so the event can be queued again.
+        await (await this.queue.getJob(id))?.remove();
+        await this.prisma.webhookEvent.update({
+          where: { id },
+          data: { status: 'RECEIVED', attempts: 0 },
+        });
+        await this.enqueue(id);
+      }
+      total += failed.length;
+    }
   }
 
   async onApplicationShutdown(): Promise<void> {

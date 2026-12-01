@@ -57,6 +57,8 @@ Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. 
 ## Admin (`/admin/v1`, admin auth + role)
 Users, KYC queue/decisions, batches (list, detail, retry with reason), reconciliation reports,
 AML alerts, audit log, tickets. Every admin write is audited.
+Ops queues: `GET /ops/queues` (waiting/failed partner calls and webhooks), `POST /ops/requeue`
+(OPS; reason) retries everything that failed after an outage.
 
 ## Generated reference
 
