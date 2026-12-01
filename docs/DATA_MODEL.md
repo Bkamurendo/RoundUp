@@ -26,7 +26,6 @@ All money in integer US cents (`bigint`, suffix `_cents`). Units in `numeric(24,
 | `SupportTicket` | id, user_id, category, status, opened_at, first_response_at, resolved_at |
 | `AmlAlert` | id, user_id, rule, details, status, reviewed_by |
 | `AuditLog` | id, actor_type (USER/ADMIN/SYSTEM), actor_id, action, entity, entity_id, before, after, ip, at (append-only) |
-| `Employer`, `EmployerInvite` | employer name, admin users, invite code, phone hash, status |
 
 ## Ledger
 

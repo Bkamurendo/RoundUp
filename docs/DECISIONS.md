@@ -346,3 +346,10 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
     Android emulator is available here. It uses a phone viewport against a fresh stack. On-device
     checks of the Android build (camera for KYC, keystore, back button) are still to do. **[confirm]**
     who runs the device test pass before the pilot.
+97. **No employer channel (2026-12-01).** This is a personal product: one person, their own wallet
+    and their own money. The starter spec's employer pilot channel (HR admins inviting staff,
+    aggregate dashboards) was only a way to acquire users, and it would have added company
+    accounts and an extra party with access to participation data. Removed from PRD §10 and M10,
+    and the unused `employers`, `employer_admins` and `employer_invites` tables are dropped by
+    migration `drop_employer_channel`. People download the app and sign up themselves. If a pilot
+    cohort needs tracking later, a plain invite or campaign code on sign-up is enough.

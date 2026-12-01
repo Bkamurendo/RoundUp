@@ -10,7 +10,6 @@ US-dollar money market fund, see it grow, and withdraw it at any time.
 | User | Description |
 | --- | --- |
 | Retail user | Adult with a mobile money wallet or bank account, Android smartphone |
-| Employer admin | HR contact at a pilot employer who invites staff (pilot channel) |
 | Ops staff (internal) | Reviews KYC, monitors batches, resolves failures, handles complaints |
 | Compliance officer (internal) | Reviews AML alerts, exports reports |
 
@@ -88,18 +87,15 @@ to units issued (rounding remainder handled per `DATA_MODEL.md`).
 - AML alerts queue, audit log viewer, complaint tickets.
 - Role-based access: `OPS`, `COMPLIANCE`, `ADMIN`, `READ_ONLY`.
 
-### 10. Employer pilot channel
-- Employer admin uploads/invites staff by phone number; staff get an invite SMS with a code.
-- Employer sees only aggregate participation numbers, never individual balances.
-
 ## Out of scope (Phase 1)
 
 Loyalty points, airtime conversion, iOS, USSD/WhatsApp channels, ZiG transactions, multiple funds,
-referral programmes (permanently out of scope), any guaranteed-return product.
+referral programmes (permanently out of scope), any guaranteed-return product, employer or
+other company channels (this is a personal product: see DECISIONS #97).
 
 ## Success metrics (pilot)
 
-- % of invited users who complete KYC and link a source
+- % of signed-up users who complete KYC and link a source
 - % active after 3 months
 - Average weekly sweep per user
 - Withdrawal paid within 1 working day (%)

@@ -132,13 +132,6 @@ enum LedgerAsset {
   FUND_UNITS
 }
 
-enum InviteStatus {
-  INVITED
-  ACCEPTED
-  EXPIRED
-  REVOKED
-}
-
 // ---------- Users, auth, consent ----------
 
 model User {
@@ -626,46 +619,6 @@ model AuditLog {
   @@index([actorType, actorId])
   @@index([at])
   @@map("audit_logs")
-}
-
-// ---------- Employer pilot ----------
-
-model Employer {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  admins  EmployerAdmin[]
-  invites EmployerInvite[]
-
-  @@map("employers")
-}
-
-model EmployerAdmin {
-  id         String   @id @default(uuid()) @db.Uuid
-  employerId String   @map("employer_id") @db.Uuid
-  email      String   @unique
-  name       String
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
-
-  employer Employer @relation(fields: [employerId], references: [id])
-
-  @@map("employer_admins")
-}
-
-model EmployerInvite {
-  id         String       @id @default(uuid()) @db.Uuid
-  employerId String       @map("employer_id") @db.Uuid
-  inviteCode String       @unique @map("invite_code")
-  phoneHash  String       @map("phone_hash")
-  status     InviteStatus @default(INVITED)
-  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  acceptedAt DateTime?    @map("accepted_at") @db.Timestamptz
-
-  employer Employer @relation(fields: [employerId], references: [id])
-
-  @@unique([employerId, phoneHash])
-  @@map("employer_invites")
 }
 
 // ---------- Inbound partner webhooks ----------

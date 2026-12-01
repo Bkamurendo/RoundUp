@@ -54,10 +54,7 @@ Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. 
 
 ## Admin (`/admin/v1`, admin auth + role)
 Users, KYC queue/decisions, batches (list, detail, retry with reason), reconciliation reports,
-AML alerts, audit log, tickets, employers/invites. Every admin write is audited.
-
-## Employer (`/employer/v1`)
-Invite staff (CSV/phones), list invites, aggregate stats only.
+AML alerts, audit log, tickets. Every admin write is audited.
 
 ## Generated reference
 

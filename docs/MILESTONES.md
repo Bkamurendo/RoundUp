@@ -62,8 +62,8 @@ Each milestone ends with: tests green, lint/typecheck clean, docs updated, short
 - Offline-tolerant, low-data design; works on low-end Android
 **Done when:** full journey works against local stack with mock partners.
 
-## M10 — Employer pilot channel + hardening
-- Employer invites and aggregate dashboard
+## M10 — Hardening
 - Security review against `COMPLIANCE_SECURITY.md`, load test weekly sweep (e.g. 100k users)
 - Runbooks: failed batch, partner outage, reconciliation break
+- Browser end-to-end tests (admin console, mobile journey) run in CI
 **Done when:** pilot-ready checklist complete.

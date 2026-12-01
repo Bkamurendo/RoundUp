@@ -38,7 +38,7 @@ exactly to units issued; redemption never under-pays.
 
 - **Prisma schema** for every entity in DATA_MODEL.md (users, devices, refresh tokens, consents,
   KYC, sources, round-ups, sweeps, debit instructions, fund/prices/orders, allocations,
-  withdrawals, ledger, goals, notifications, tickets, AML, audit, employers). Initial migration
+  withdrawals, ledger, goals, notifications, tickets, AML, audit; employer tables were later removed, #97). Initial migration
   committed, with hand-written DB constraints: balanced journals checked at commit, append-only
   ledger and audit log, asset and amount checks.
 - **Seed** (`pnpm db:seed`, idempotent): mock fund, 30 days of prices, system ledger accounts, three
