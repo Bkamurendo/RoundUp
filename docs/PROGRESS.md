@@ -230,8 +230,30 @@ ops actions), mock-partners 24. M8 acceptance:
 
 Bug found by the parallel suite and fixed: concurrent first use of a ledger account (DECISIONS #87).
 
+## M9 — Mobile app (Expo, Android) ✅ (2026-12-01)
+
+- `apps/mobile`: Expo SDK 58 + Expo Router.
+- **Onboarding:** phone + OTP, PIN, terms/risk/data consents, KYC (tier 1, or tier 2 with ID
+  photo + selfie through presigned uploads), waiting for verification, link wallet.
+- **Home:** value, units, net invested, gain/loss labelled not guaranteed, this week's
+  round-ups, next sweep.
+- **Other tabs:** activity (paged), goals, settings (multiplier, weekly limit, top-up, pause,
+  linked accounts with PIN-protected unlink, sign out), help (tickets).
+- **Withdraw:** amount or everything, PIN + idempotency key, live status.
+- **About the fund:** manager, licence, custodian, labelled historical returns, risk disclosure.
+- **Low data, low-end phones:** see `apps/mobile/README.md` and DECISIONS #92.
+- **API:** opt-in CORS for the web build; the fund's dealing price wins for the day.
+
+Tests: mobile unit tests 10. M9 acceptance (`pnpm --filter @roundup/mobile e2e`): the full
+journey in a phone-sized browser against a fresh local stack with mock partners. Sign up → PIN →
+consents → KYC → link → US$1.10 of round-ups shown → sweep invests US$4.10 (4.079469 units,
+shown as US$4.09) → withdraw everything with PIN → paid US$4.09 → activity shows it → holding 0.
+Passed on repeated runs.
+
+Not yet verified on a physical Android device (no emulator in this environment); see DECISIONS #96.
+
 ### Open items for the product owner
 
-- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65, #74, #79).
+- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65, #74, #79, #96).
 - Weekly round-up cap maximum per KYC tier — provisional US$25 / US$250 (DECISIONS #52).
 - The example week used by the M5 test is provisional (DECISIONS #51).

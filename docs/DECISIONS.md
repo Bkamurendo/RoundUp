@@ -316,3 +316,33 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
     server-side only; unmask/export results are shown once in the page, never put in URLs. The
     browser E2E (`pnpm --filter @roundup/admin e2e`) runs the acceptance flow on its own database
     and ports. It isn't in CI yet (needs a built stack and a browser), so it's planned for M10.
+
+## 2026-12-01 — M9
+
+89. **Expo SDK 58 with Expo Router** (`src/app`), built from the official blank TypeScript
+    template and `expo install` versions. Isolated pnpm installs work (SDK 54+); no Metro monorepo
+    config is needed. `docs.expo.dev` was added to the cloud environment's allowlist so the
+    versioned docs could be followed.
+90. **Onboarding is a strict sequence** decided by one pure function (`nextStep`): PIN →
+    consents → KYC (→ waiting) → link wallet → home. Routes are split by sign-in state with
+    `Stack.Protected`. The tabs layout redirects to the next missing step.
+91. **Tokens:** the refresh token is bound to a per-install device id. 401 → a single shared
+    refresh → retry; a failed refresh signs the user out. Android stores tokens in the keystore
+    (expo-secure-store); the web build (tests only) uses session storage.
+92. **Low data / low-end phones:**
+    - **Weight:** text-only tab bar, no custom fonts or images, per-route bundles.
+    - **Requests:** one per screen open/refresh, with timeouts.
+    - **Offline:** the last good copy of Home/Activity/Fund is shown with its time.
+    - **Uploads:** KYC photos at 50% JPEG quality.
+93. **Linking UX with mock partners:** the mock's consent URL is a non-routable `.invalid` host,
+    so the app doesn't open it; real partners' consent pages open in the system browser.
+94. **CORS is opt-in on the API** (`CORS_ORIGINS`), only for the web build used in tests and
+    demos. Native apps don't need it.
+95. **Fund prices:** the price the fund actually dealt at (subscriptions and redemptions)
+    replaces any earlier price stored for that day. Found by the M9 journey test: Home valued a
+    holding at a seeded price (US$4.08) while the fund paid US$4.09. The journey test now checks
+    the value shown equals the payout.
+96. **The M9 acceptance test runs on the web build** (react-native-web, same code) because no
+    Android emulator is available here. It uses a phone viewport against a fresh stack. On-device
+    checks of the Android build (camera for KYC, keystore, back button) are still to do. **[confirm]**
+    who runs the device test pass before the pilot.

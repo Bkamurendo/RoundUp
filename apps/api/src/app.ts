@@ -3,7 +3,7 @@ import { type INestApplication, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
-import type { AppConfig } from '@roundup/shared';
+import { type AppConfig, loadConfig } from '@roundup/shared';
 import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
 
@@ -21,6 +21,17 @@ export async function createApp(config?: AppConfig): Promise<NestExpressApplicat
     rawBody: true, // webhook signatures are computed over the exact bytes received
   });
   app.set('trust proxy', 'loopback');
+  const origins = (config ?? loadConfig()).CORS_ORIGINS.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (origins.length) {
+    // Web build of the mobile app only. Bearer tokens (no cookies), so no credentials mode.
+    app.enableCors({
+      origin: origins,
+      allowedHeaders: ['authorization', 'content-type', 'x-pin-token', 'idempotency-key'],
+      maxAge: 600,
+    });
+  }
   configureApp(app);
   return app;
 }

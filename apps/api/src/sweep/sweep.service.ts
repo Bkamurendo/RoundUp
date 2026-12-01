@@ -620,9 +620,11 @@ export class SweepService implements OnModuleInit {
         );
       }
       const priceDate = new Date(`${businessDate(new Date(), this.config.TZ_BUSINESS)}T00:00:00Z`);
+      // The price the fund actually dealt at is authoritative for the day: it replaces any
+      // earlier (e.g. published or seeded) price, so valuations match what users can redeem.
       await tx.fundPrice.upsert({
         where: { fundId_priceDate: { fundId, priceDate } },
-        update: {},
+        update: { pricePerUnit: unitPrice, source: 'FUND_ORDER' },
         create: { fundId, priceDate, pricePerUnit: unitPrice, source: 'FUND_ORDER' },
       });
       const batch = order.sweepBatchId

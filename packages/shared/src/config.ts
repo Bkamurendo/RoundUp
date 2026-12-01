@@ -73,6 +73,9 @@ export const envSchema = z
     /** …and at least this amount (small top-ups are never unusual). */
     AML_TOPUP_MIN_CENTS: intFromEnv(0).default(2000),
 
+    /** Browser origins allowed to call the user API (web builds only; native apps don't need CORS). */
+    CORS_ORIGINS: z.string().default(''),
+
     // Admin console
     ADMIN_SESSION_TTL: z.string().default('8h'),
     /** Comma-separated IPs allowed to use the admin API; empty = any. */

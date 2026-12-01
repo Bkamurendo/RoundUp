@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { FundAdapter, WalletAdapter } from '@roundup/adapters';
 import {
+  businessDate,
   centsToNumber,
   formatCents,
   formatUnits,
@@ -362,6 +363,13 @@ export class WithdrawalsService implements OnModuleInit {
           price: unitPrice,
           amountCents: payout,
         },
+      });
+      // The fund's dealing price is authoritative for the day (see SweepService.onOrderConfirmed).
+      const priceDate = new Date(`${businessDate(new Date(), this.config.TZ_BUSINESS)}T00:00:00Z`);
+      await tx.fundPrice.upsert({
+        where: { fundId_priceDate: { fundId, priceDate } },
+        update: { pricePerUnit: unitPrice, source: 'FUND_ORDER' },
+        create: { fundId, priceDate, pricePerUnit: unitPrice, source: 'FUND_ORDER' },
       });
       await this.ledger.post(
         tx,

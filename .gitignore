@@ -10,3 +10,5 @@ next-env.d.ts
 apps/api/src/generated/
 dump.rdb
 apps/admin/e2e/*.png
+apps/mobile/dist-e2e/
+apps/mobile/e2e/*.png
