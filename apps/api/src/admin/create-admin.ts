@@ -7,7 +7,9 @@ import { parseArgs } from 'node:util';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { ADMIN_ROLES, type AdminRoleName, loadConfig } from '@roundup/shared';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { FieldCrypto, masterKeyFrom } from '../infra/field-crypto.service.js';
 import { hashAdminToken, newAdminToken } from './admin-auth.js';
+import { newTotpSecret, otpauthUri } from './totp.js';
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -23,11 +25,26 @@ async function main(): Promise<void> {
     adapter: new PrismaPg({ connectionString: config.DATABASE_URL }),
   });
   const token = newAdminToken();
+  const totp = newTotpSecret();
+  const crypto = new FieldCrypto(masterKeyFrom(config.DATA_ENCRYPTION_KEY));
   try {
     const admin = await prisma.adminUser.upsert({
-      where: { email: values.email },
-      update: { name: values.name, role, tokenHash: hashAdminToken(token), active: true },
-      create: { email: values.email, name: values.name, role, tokenHash: hashAdminToken(token) },
+      where: { email: values.email.toLowerCase() },
+      update: {
+        name: values.name,
+        role,
+        tokenHash: hashAdminToken(token),
+        totpSecretEnc: crypto.encrypt(totp),
+        totpLastStep: null,
+        active: true,
+      },
+      create: {
+        email: values.email.toLowerCase(),
+        name: values.name,
+        role,
+        tokenHash: hashAdminToken(token),
+        totpSecretEnc: crypto.encrypt(totp),
+      },
     });
     await prisma.auditLog.create({
       data: {
@@ -38,7 +55,13 @@ async function main(): Promise<void> {
         after: { role },
       },
     });
-    console.warn(`Admin ${admin.email} (${role}). Token (shown once):\n${token}`);
+    console.warn(
+      `Admin ${admin.email} (${role}). Shown once, store securely:
+` +
+        `  token:         ${token}
+` +
+        `  authenticator: ${otpauthUri(totp, admin.email, config.APP_NAME)}`,
+    );
   } finally {
     await prisma.$disconnect();
   }

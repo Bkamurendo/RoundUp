@@ -9,6 +9,8 @@ import { type AppConfig, loadConfig } from '@roundup/shared';
 import request from 'supertest';
 import { inject } from 'vitest';
 import { hashAdminToken, newAdminToken } from '../src/admin/admin-auth.js';
+import { newTotpSecret, totpCode, totpStep } from '../src/admin/totp.js';
+import { FieldCryptoService } from '../src/infra/field-crypto.service.js';
 import { configureApp } from '../src/app.js';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/infra/prisma.service.js';
@@ -221,13 +223,29 @@ export async function verifiedUser(
 
 export async function createAdmin(t: TestApp, role: 'OPS' | 'COMPLIANCE' | 'ADMIN' | 'READ_ONLY') {
   const token = newAdminToken();
+  const totpSecret = newTotpSecret();
+  const email = `${role.toLowerCase()}-${randomInt(1e9)}@test.invalid`;
   const admin = await t.prisma.adminUser.create({
     data: {
-      email: `${role.toLowerCase()}-${randomInt(1e9)}@test.invalid`,
+      email,
       name: `Test ${role}`,
       role,
       tokenHash: hashAdminToken(token),
+      totpSecretEnc: t.app.get(FieldCryptoService).encrypt(totpSecret),
     },
   });
-  return { id: admin.id, token, auth: ['Authorization', `Bearer ${token}`] as [string, string] };
+  // Real two-factor sign-in: personal token + current authenticator code → session.
+  const res = await t.http
+    .post('/admin/v1/auth/session')
+    .send({ email, token, code: totpCode(totpSecret, totpStep()) });
+  if (res.status !== 200)
+    throw new Error(`admin sign-in failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return {
+    id: admin.id,
+    email,
+    token,
+    totpSecret,
+    session: res.body.session as string,
+    auth: ['Authorization', `Bearer ${res.body.session}`] as [string, string],
+  };
 }

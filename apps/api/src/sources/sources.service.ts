@@ -137,6 +137,7 @@ export class SourcesService {
       );
       return s;
     });
+    await this.compliance.checkLinkChurn(userId);
     return { ...this.view(source), flowId: flow.flowId, redirectUrl: flow.redirectUrl ?? null };
   }
 
@@ -231,9 +232,13 @@ export class SourcesService {
         throw partnerDown();
       }
     }
-    return this.view(
-      await this.revokeLocally(source, { type: 'USER', userId, ip }, 'SOURCE_UNLINKED'),
+    const revoked = await this.revokeLocally(
+      source,
+      { type: 'USER', userId, ip },
+      'SOURCE_UNLINKED',
     );
+    await this.compliance.checkLinkChurn(userId);
+    return this.view(revoked);
   }
 
   /** Partner tells us consent was withdrawn (webhook). */

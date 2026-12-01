@@ -99,7 +99,7 @@ export class WebhookProcessor {
       const ev = e.event as unknown as Extract<KycEvent, { type: 'RESULT' }>;
       return {
         status: 'PROCESSED',
-        outcome: await this.kyc.applyProviderResult(ev.caseRef, ev.status, ev.reason),
+        outcome: await this.kyc.applyProviderResult(ev.caseRef, ev.status, ev.reason, ev.screening),
       };
     },
   };

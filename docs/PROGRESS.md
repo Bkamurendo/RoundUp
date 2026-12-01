@@ -197,8 +197,41 @@ over-balance and concurrent requests, idempotency replay and reuse, PIN/key/dest
 rejected redemption, the AML rule, portfolio, fund info, activity, goals. Verified live with
 `pnpm dev`: sweep bought 6.069606 units for US$6.10; withdraw-all paid US$6.09; holding 0.
 
+## M8 — Reconciliation, AML, admin console ✅ (2026-12-01)
+
+- **Reconciliation:** daily job (06:30 Harare) plus an on-demand run. It compares the fund
+  statement with our confirmed orders and checks stale debits/orders with partners, applying
+  final results. Breaks have an ops workflow (resolve with reason; auto-clear on re-run).
+- **AML:** all COMPLIANCE_SECURITY.md rules, including sanctions/PEP screening from KYC.
+  Compliance queue with decisions and STR export (reason + audit).
+- **Admin API:**
+  - two-factor sign-in (token + TOTP), optional IP allowlist, `/admin/v1/me`, overview;
+  - users (search/detail masked, audited unmask) and audit log viewer;
+  - AML queue, reconciliation reports/breaks, tickets;
+  - batch retry/resubmit; withdrawals needing ops.
+- **Support:** user tickets and the ops reply/resolve flow with an SLA flag.
+- **Admin console (Next.js):** login (token + authenticator code) and pages for overview, users,
+  KYC review, batches, reconciliation, withdrawals, AML, tickets and audit log. Actions are shown
+  per role.
+- **Admin account creation:** `admin:create` now enrols an authenticator (prints an `otpauth://`
+  URI once).
+
+Tests: API 136 (+15: reconciliation, AML rules and queue, admin 2FA, users/audit/tickets, batch
+ops actions), mock-partners 24. M8 acceptance:
+
+- API level (`apps/api/test/admin-recon-aml.int.test.ts`): clean statement → no breaks; injected
+  +7c mismatch → AMOUNT_MISMATCH break on the admin reconciliation page; resolved with reason
+  (audited, stays resolved on re-run); a ghost order → MISSING_AT_PARTNER → AUTO_CLEARED once
+  fixed.
+- In the browser (`pnpm --filter @roundup/admin e2e`): real stack, user swept and invested,
+  +9c mismatch injected at the mock fund, ops signs in with token + authenticator code and runs
+  reconciliation from the page → the AMOUNT_MISMATCH row (ours 410c, fund 419c) is shown with a
+  Resolve action.
+
+Bug found by the parallel suite and fixed: concurrent first use of a ledger account (DECISIONS #87).
+
 ### Open items for the product owner
 
-- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65, #74).
+- Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65, #74, #79).
 - Weekly round-up cap maximum per KYC tier — provisional US$25 / US$250 (DECISIONS #52).
 - The example week used by the M5 test is provisional (DECISIONS #51).

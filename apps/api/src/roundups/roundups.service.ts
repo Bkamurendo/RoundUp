@@ -19,6 +19,7 @@ import {
 import type { AppConfig, RoundUpSettingsBody } from '@roundup/shared';
 import { CronExpressionParser } from 'cron-parser';
 import { AuditService } from '../audit/audit.service.js';
+import { ComplianceService } from '../compliance/compliance.service.js';
 import { ApiError, Errors } from '../common/api-error.js';
 import { APP_CONFIG } from '../config.module.js';
 import { DomainError } from '@roundup/domain';
@@ -41,6 +42,7 @@ export class RoundUpsService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
+    private readonly compliance: ComplianceService,
   ) {
     this.policy = {
       ...DEFAULT_ROUNDUP_POLICY,
@@ -385,6 +387,7 @@ export class RoundUpsService {
       );
       return after;
     });
+    await this.compliance.checkTopupNorm(userId, updated.topupCents);
     return this.settingsView(updated, user.kycTier);
   }
 }

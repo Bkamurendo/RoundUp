@@ -447,6 +447,8 @@ model FundOrder {
   units          Decimal?        @db.Decimal(24, 6)
   price          Decimal?        @db.Decimal(24, 8)
   status         FundOrderStatus @default(CREATED)
+  /// When the fund confirmed (drives reconciliation against the fund's daily statement).
+  confirmedAt    DateTime?       @map("confirmed_at") @db.Timestamptz
   partnerRef     String?         @map("partner_ref")
   idempotencyKey String          @unique @map("idempotency_key")
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz
@@ -579,25 +581,31 @@ model SupportTicket {
   firstResponseAt DateTime?    @map("first_response_at") @db.Timestamptz
   resolvedAt      DateTime?    @map("resolved_at") @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id])
+  user     User                   @relation(fields: [userId], references: [id])
+  messages SupportTicketMessage[]
 
   @@index([status])
+  @@index([userId])
   @@map("support_tickets")
 }
 
 model AmlAlert {
-  id         String         @id @default(uuid()) @db.Uuid
-  userId     String         @map("user_id") @db.Uuid
-  rule       String
-  details    Json
-  status     AmlAlertStatus @default(OPEN)
-  reviewedBy String?        @map("reviewed_by")
-  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt  DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  rule           String
+  details        Json
+  status         AmlAlertStatus @default(OPEN)
+  reviewedBy     String?        @map("reviewed_by")
+  /// Compliance officer's reason for the decision (required, audited).
+  decisionReason String?        @map("decision_reason")
+  decidedAt      DateTime?      @map("decided_at") @db.Timestamptz
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
 
   user User @relation(fields: [userId], references: [id])
 
   @@index([status])
+  @@index([userId, rule])
   @@map("aml_alerts")
 }
 
@@ -738,14 +746,18 @@ enum AdminRole {
 
 /// Ops console users. Interim auth = personal API token (hash stored); SSO + 2FA replace it in M8.
 model AdminUser {
-  id         String    @id @default(uuid()) @db.Uuid
-  email      String    @unique
-  name       String
-  role       AdminRole
-  tokenHash  String    @unique @map("token_hash")
-  active     Boolean   @default(true)
-  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id            String    @id @default(uuid()) @db.Uuid
+  email         String    @unique
+  name          String
+  role          AdminRole
+  tokenHash     String    @unique @map("token_hash")
+  /// Encrypted base32 TOTP secret (second factor for console sessions).
+  totpSecretEnc String?   @map("totp_secret_enc")
+  /// Last accepted TOTP time step — a code can't be replayed.
+  totpLastStep  BigInt?   @map("totp_last_step")
+  active        Boolean   @default(true)
+  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("admin_users")
 }
@@ -776,4 +788,77 @@ model OutboxMessage {
 
   @@index([status, nextAttemptAt])
   @@map("outbox_messages")
+}
+
+// ---------- Support ----------
+
+enum MessageAuthor {
+  USER
+  ADMIN
+}
+
+model SupportTicketMessage {
+  id         String        @id @default(uuid()) @db.Uuid
+  ticketId   String        @map("ticket_id") @db.Uuid
+  authorType MessageAuthor @map("author_type")
+  authorId   String        @map("author_id")
+  body       String
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id])
+
+  @@index([ticketId])
+  @@map("support_ticket_messages")
+}
+
+// ---------- Reconciliation ----------
+
+enum BreakStatus {
+  OPEN
+  RESOLVED
+  AUTO_CLEARED
+}
+
+/// One report per (business date, scope). Re-running updates it: breaks that no longer occur are
+/// AUTO_CLEARED; resolved breaks keep their resolution.
+model ReconciliationReport {
+  id         String   @id @default(uuid()) @db.Uuid
+  reportDate DateTime @map("report_date") @db.Date
+  /// FUND_ORDERS (fund statement vs our orders) | PENDING_REQUESTS (stale debits/orders)
+  scope      String
+  summary    Json     @default("{}")
+  runs       Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  breaks ReconciliationBreak[]
+
+  @@unique([reportDate, scope])
+  @@map("reconciliation_reports")
+}
+
+model ReconciliationBreak {
+  id         String      @id @default(uuid()) @db.Uuid
+  reportId   String      @map("report_id") @db.Uuid
+  /// MISSING_AT_PARTNER | MISSING_ON_PLATFORM | AMOUNT_MISMATCH | UNITS_MISMATCH | STATUS_MISMATCH | TYPE_MISMATCH | STALE_DEBIT | STALE_ORDER
+  kind       String
+  /// Stable identity within a report, e.g. "AMOUNT_MISMATCH:sub_abc".
+  breakKey   String      @map("break_key")
+  partnerRef String?     @map("partner_ref")
+  entityType String?     @map("entity_type")
+  entityId   String?     @map("entity_id")
+  expected   Json?
+  actual     Json?
+  status     BreakStatus @default(OPEN)
+  resolution String?
+  resolvedBy String?     @map("resolved_by")
+  resolvedAt DateTime?   @map("resolved_at") @db.Timestamptz
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  report ReconciliationReport @relation(fields: [reportId], references: [id])
+
+  @@unique([reportId, breakKey])
+  @@index([status])
+  @@map("reconciliation_breaks")
 }

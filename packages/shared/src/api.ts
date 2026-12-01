@@ -145,3 +145,50 @@ export const idempotencyKeySchema = z
   .min(8)
   .max(100)
   .regex(/^[A-Za-z0-9._:-]+$/);
+
+// ---------- Support ----------
+
+export const TICKET_CATEGORIES = [
+  'ACCOUNT',
+  'KYC',
+  'ROUNDUPS',
+  'SWEEP',
+  'WITHDRAWAL',
+  'OTHER',
+] as const;
+
+export const ticketSchema = z.object({
+  category: z.enum(TICKET_CATEGORIES),
+  message: z.string().trim().min(5).max(2000),
+});
+export type TicketBody = z.infer<typeof ticketSchema>;
+
+export const ticketReplySchema = z.object({ message: z.string().trim().min(1).max(2000) });
+export type TicketReplyBody = z.infer<typeof ticketReplySchema>;
+
+// ---------- Admin ----------
+
+export const adminSignInSchema = z.object({
+  email: z.email(),
+  token: z.string().min(10).max(200),
+  code: z.string().regex(/^\d{6}$/, 'code must be 6 digits'),
+});
+export type AdminSignInBody = z.infer<typeof adminSignInSchema>;
+
+/** Any admin action that needs a written reason (resolve, retry, unmask, export). */
+export const adminReasonSchema = z.object({ reason: z.string().trim().min(10).max(500) });
+export type AdminReasonBody = z.infer<typeof adminReasonSchema>;
+
+export const amlDecisionSchema = z.object({
+  status: z.enum(['ESCALATED', 'DISMISSED', 'REPORTED']),
+  reason: z.string().trim().min(10).max(1000),
+});
+export type AmlDecisionBody = z.infer<typeof amlDecisionSchema>;
+
+export const reconRunSchema = z.object({
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+export type ReconRunBody = z.infer<typeof reconRunSchema>;

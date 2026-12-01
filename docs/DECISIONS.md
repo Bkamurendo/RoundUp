@@ -260,3 +260,59 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
     10 goals per user.
 78. **Activity timeline** merges round-ups, sweep debits, units bought and withdrawals, newest
     first, with a timestamp + id cursor.
+
+## 2026-12-01 — M8
+
+79. **Admin sign-in = personal token + TOTP code → 8 h session.** This is the second factor that
+    COMPLIANCE_SECURITY.md requires now.
+    - **Codes:** RFC 6238 authenticator codes, ±1 step of clock drift, never accepted twice.
+    - **Lockout:** after 5 failed attempts in 15 minutes; failures are audited.
+    - **Revocation:** sessions are JWTs, but the role and active flag are re-read on every request,
+      so revocation is immediate. Raw tokens no longer work on the API.
+    - **Console:** keeps the session in an httpOnly, SameSite=strict cookie.
+    - **SSO** replaces the token step once the organisation's IdP is chosen. **[confirm]** which IdP.
+    - **Optional `ADMIN_IP_ALLOWLIST`.**
+80. **Reconciliation is two daily reports** (`RECON_CRON`, 06:30 Harare):
+    - **FUND_ORDERS:** the fund statement for the previous business date vs the orders we recorded
+      as confirmed that day (new `fund_orders.confirmed_at`). Matched by partner reference on type,
+      status, amount and units. Breaks: MISSING_AT_PARTNER, MISSING_ON_PLATFORM, AMOUNT/UNITS/
+      STATUS/TYPE_MISMATCH.
+    - **PENDING_REQUESTS:** debits/orders without a result after `RECON_STALE_HOURS` are checked
+      with the partner. A final answer is applied (self-healing a lost webhook); otherwise
+      STALE_DEBIT / STALE_ORDER.
+      Re-running a date updates its report: breaks that no longer occur become AUTO_CLEARED, and
+      RESOLVED breaks keep their resolution. Ops can run any date from the console. Resolving needs a
+      reason and is audited.
+81. **The mock fund dates confirmations and statements on the Harare business date** (as a
+    Zimbabwean fund would), so statement dates line up with our business dates.
+82. **AML rules now complete** (alerts only, deduplicated while open; thresholds configurable):
+    - `TIER_LIMIT_EXCEEDED`: a sweep was capped or blocked by the tier limit (the block itself is
+      `planUserSweep`).
+    - `FREQUENT_LINK_CHANGES`: more than 4 link/unlink actions in 30 days.
+    - `TOPUP_ABOVE_NORM`: top-up ≥ 5× the user's average weekly round-ups and ≥ US$20.
+    - `PEP_MATCH`: approved, flagged for enhanced due diligence.
+    - `SANCTIONS_MATCH`: never auto-approved; the case is held as NEEDS_REVIEW.
+    - Existing: MANY_SOURCES, DUPLICATE_IDENTITY, SHARED_ACCOUNT, LARGE_WITHDRAWAL_AFTER_INVESTMENT.
+      Mock KYC: ID ending 8 → PEP hit, 7 → sanctions hit.
+83. **AML decisions:** COMPLIANCE only. OPEN → ESCALATED / DISMISSED / REPORTED; ESCALATED →
+    DISMISSED / REPORTED; final decisions are final. Every decision needs a reason. The STR export
+    (unmasked identity, sources, debits, withdrawals, related alerts) needs a reason and is audited.
+84. **Role matrix** (enforced by the API; the console only shows allowed actions):
+    - READ_ONLY: view queues, batches, reconciliation, AML.
+    - OPS: KYC decisions, unmask, sweep run/retry/resubmit, reconciliation run/resolve, tickets,
+      audit log; not AML.
+    - COMPLIANCE: KYC decisions, unmask, AML queue/decisions/export, reconciliation resolve, audit log.
+    - ADMIN: everything.
+85. **Batch ops actions:** "retry now" for a debit waiting for its 24 h retry; "re-submit" a
+    rejected fund subscription (new order and idempotency key, same debits). Both need a reason
+    and are audited. Superseded orders no longer block the batch from closing.
+86. **Support:** `POST/GET /v1/support/tickets`. Ops replies set `first_response_at`; the
+    acknowledgement SLA (1 working day) is tracked as 24 h and overdue tickets are flagged.
+87. **Ledger accounts are created with `INSERT … ON CONFLICT DO NOTHING`.** Prisma's upsert raced
+    when two transactions used a system account for the first time at once. Found by the full
+    parallel suite: it also made a webhook job retry, and the retry mislabelled its transaction
+    as a duplicate.
+88. **Admin console** (Next.js 16, server components + server actions): the API is called
+    server-side only; unmask/export results are shown once in the page, never put in URLs. The
+    browser E2E (`pnpm --filter @roundup/admin e2e`) runs the acceptance flow on its own database
+    and ports. It isn't in CI yet (needs a built stack and a browser), so it's planned for M10.

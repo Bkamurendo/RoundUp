@@ -25,6 +25,8 @@ import {
   weekKey,
 } from '@roundup/domain';
 import type { AppConfig } from '@roundup/shared';
+import { HttpStatus } from '@nestjs/common';
+import { ApiError, Errors } from '../common/api-error.js';
 import {
   type AdapterRegistry,
   FUND_ADAPTER,
@@ -227,6 +229,18 @@ export class SweepService implements OnModuleInit {
         ),
         paused: settings.paused,
       });
+      // AML: "monthly investment exceeding tier limit → block + alert" (the plan already blocks).
+      if (
+        (plan.action === 'ROLL_OVER' && plan.reason === 'TIER_LIMIT_REACHED') ||
+        (plan.action === 'DEBIT' && plan.limitedByTier)
+      ) {
+        await this.compliance.raiseAlert(
+          userId,
+          'TIER_LIMIT_EXCEEDED',
+          { batchId: batch.id, kycTier: user.kycTier },
+          tx,
+        );
+      }
       if (plan.action === 'ROLL_OVER') return rollOver(plan.reason);
 
       const instruction = await tx.debitInstruction.create({
@@ -492,7 +506,11 @@ export class SweepService implements OnModuleInit {
 
       const allFinal = debits.every((d) => (FINAL as readonly string[]).includes(d.status));
       const orders = await tx.fundOrder.findMany({ where: { sweepBatchId: batchId } });
-      const ordersDone = orders.every((o) => o.status === 'CONFIRMED');
+      // Orders superseded by an ops resubmission no longer carry any debit and don't block closing.
+      const live = new Set(debits.map((d) => d.fundOrderId).filter(Boolean));
+      const ordersDone = orders
+        .filter((o) => live.has(o.id))
+        .every((o) => o.status === 'CONFIRMED');
       if (
         allFinal &&
         ordersDone &&
@@ -561,7 +579,12 @@ export class SweepService implements OnModuleInit {
       await this.lock(tx, `batch:${order.sweepBatchId}`);
       const moved = await tx.fundOrder.updateMany({
         where: { id: order.id, status: 'SUBMITTED' },
-        data: { status: 'CONFIRMED', units: formatUnits(issued), price: unitPrice },
+        data: {
+          status: 'CONFIRMED',
+          units: formatUnits(issued),
+          price: unitPrice,
+          confirmedAt: new Date(),
+        },
       });
       if (moved.count !== 1) return [];
       const debits = await tx.debitInstruction.findMany({
@@ -670,6 +693,99 @@ export class SweepService implements OnModuleInit {
     return 'PRICE_STORED';
   }
 
+  // ======================= Ops actions (reason required, audited) =======================
+
+  /** Send a debit that is waiting for its scheduled retry now, instead of after 24 h. */
+  async retryDebitNow(
+    batchId: string,
+    debitId: string,
+    reason: string,
+    adminId: string,
+    ip: string | null,
+  ) {
+    const d = await this.prisma.debitInstruction.findFirst({ where: { id: debitId, batchId } });
+    if (!d) throw new ApiError(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Debit not found in this batch');
+    if (d.status !== 'RETRY_SCHEDULED')
+      throw Errors.conflict('NOT_RETRYABLE', `Debit is ${d.status}`);
+    await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.outboxMessage.updateMany({
+        where: { kind: OUTBOX_WALLET_DEBIT, refId: d.id, status: 'PENDING' },
+        data: { nextAttemptAt: new Date() },
+      });
+      if (moved.count === 0)
+        throw Errors.conflict('NOT_RETRYABLE', 'No pending retry for this debit');
+      await tx.debitInstruction.update({ where: { id: d.id }, data: { retryAt: new Date() } });
+      await this.audit.record(
+        {
+          actorType: 'ADMIN',
+          actorId: adminId,
+          action: 'DEBIT_RETRY_FORCED',
+          entity: 'DebitInstruction',
+          entityId: d.id,
+          after: { reason },
+          ip,
+        },
+        tx,
+      );
+    });
+    this.outbox.kick();
+    return { id: d.id, status: 'RETRY_SCHEDULED', retryAt: new Date().toISOString() };
+  }
+
+  /**
+   * Re-submit a subscription the fund rejected: a new order (new idempotency key) for the same
+   * debits. Use only after the cause is fixed with the fund manager.
+   */
+  async resubmitOrder(
+    batchId: string,
+    orderId: string,
+    reason: string,
+    adminId: string,
+    ip: string | null,
+  ) {
+    const created = await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, `batch:${batchId}`);
+      const old = await tx.fundOrder.findFirst({
+        where: { id: orderId, sweepBatchId: batchId, type: 'SUBSCRIPTION' },
+      });
+      if (!old)
+        throw new ApiError(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Order not found in this batch');
+      if (old.status !== 'REJECTED')
+        throw Errors.conflict('NOT_RESUBMITTABLE', `Order is ${old.status}`);
+      const seq = (await tx.fundOrder.count({ where: { sweepBatchId: batchId } })) + 1;
+      const order = await tx.fundOrder.create({
+        data: {
+          fundId: old.fundId,
+          sweepBatchId: batchId,
+          type: 'SUBSCRIPTION',
+          amountCents: old.amountCents,
+          idempotencyKey: `sub:${batchId}:${seq}`,
+        },
+      });
+      await tx.debitInstruction.updateMany({
+        where: { fundOrderId: old.id },
+        data: { fundOrderId: order.id },
+      });
+      await this.outbox.enqueue(tx, OUTBOX_FUND_SUBSCRIPTION, order.id);
+      await this.audit.record(
+        {
+          actorType: 'ADMIN',
+          actorId: adminId,
+          action: 'FUND_ORDER_RESUBMITTED',
+          entity: 'FundOrder',
+          entityId: order.id,
+          before: { rejectedOrderId: old.id },
+          after: { reason },
+          ip,
+        },
+        tx,
+      );
+      return order;
+    });
+    this.outbox.kick();
+    return { id: created.id, status: created.status, idempotencyKey: created.idempotencyKey };
+  }
+
   // ======================= Admin views =======================
 
   async listBatches() {
@@ -706,6 +822,18 @@ export class SweepService implements OnModuleInit {
       weekKey: b.weekKey,
       status: b.status,
       totals: b.totals,
+      retryScheduled: (
+        await this.prisma.debitInstruction.findMany({
+          where: { batchId: id, status: 'RETRY_SCHEDULED' },
+          orderBy: { retryAt: 'asc' },
+        })
+      ).map((d) => ({
+        id: d.id,
+        userId: d.userId,
+        amountCents: d.amountCents.toString(),
+        retryAt: d.retryAt?.toISOString() ?? null,
+        failureReason: d.failureReason,
+      })),
       debits: byStatus.map((s) => ({
         status: s.status,
         count: s._count,

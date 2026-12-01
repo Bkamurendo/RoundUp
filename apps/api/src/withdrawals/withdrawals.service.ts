@@ -357,6 +357,7 @@ export class WithdrawalsService implements OnModuleInit {
         where: { id: order.id },
         data: {
           status: 'CONFIRMED',
+          confirmedAt: new Date(),
           units: formatUnits(redeemed),
           price: unitPrice,
           amountCents: payout,

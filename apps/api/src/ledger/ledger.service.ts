@@ -34,12 +34,18 @@ export class LedgerService {
     ownerId: string,
     code: keyof typeof ACCOUNT_CHART,
   ): Promise<string> {
+    // Accounts are created on first use. INSERT … ON CONFLICT DO NOTHING is atomic: concurrent
+    // first uses of the same account (e.g. a system account) wait for each other instead of
+    // failing on the unique key, which Prisma's upsert does not guarantee.
     // No in-memory cache: an account created inside a transaction that later rolls back
     // must not be reused.
-    const acct = await tx.ledgerAccount.upsert({
+    await tx.$executeRaw`
+      INSERT INTO ledger_accounts (id, owner_type, owner_id, code, asset)
+      VALUES (gen_random_uuid(), ${ownerType}::"LedgerOwnerType", ${ownerId}::uuid, ${code},
+              ${ACCOUNT_CHART[code].asset}::"LedgerAsset")
+      ON CONFLICT (owner_type, owner_id, code) DO NOTHING`;
+    const acct = await tx.ledgerAccount.findUniqueOrThrow({
       where: { ownerType_ownerId_code: { ownerType, ownerId, code } },
-      update: {},
-      create: { ownerType, ownerId, code, asset: ACCOUNT_CHART[code].asset },
       select: { id: true },
     });
     return acct.id;

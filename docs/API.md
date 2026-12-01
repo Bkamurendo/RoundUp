@@ -64,3 +64,10 @@ Invite staff (CSV/phones), list invites, aggregate stats only.
 The authoritative, code-generated OpenAPI document is `docs/openapi.json`
 (`pnpm --filter @roundup/api openapi`; CI fails if it is stale). In non-production
 environments the API also serves Swagger UI at `/docs`.
+
+## Admin console
+
+`/admin/v1/*` requires a console session: `POST /admin/v1/auth/session` with email, personal
+token and a 6-digit authenticator code (create admins with
+`pnpm --filter @roundup/api admin:create --email … --name … --role OPS|COMPLIANCE|ADMIN|READ_ONLY`).
+The Next.js console (`apps/admin`, port 3000) signs in the same way; set `ADMIN_API_URL` to the API.

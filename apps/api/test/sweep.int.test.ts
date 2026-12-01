@@ -6,9 +6,10 @@ import { inject } from 'vitest';
 import { LedgerService } from '../src/ledger/ledger.service.js';
 import { OutboxService } from '../src/outbox/outbox.service.js';
 import {
-  SweepSchedulerService,
+  DAILY_RECON_SCHEDULER,
+  JobsSchedulerService,
   WEEKLY_SWEEP_SCHEDULER,
-} from '../src/sweep/sweep-scheduler.service.js';
+} from '../src/jobs/jobs-scheduler.service.js';
 import { SweepService } from '../src/sweep/sweep.service.js';
 import {
   bearer,
@@ -406,6 +407,12 @@ describe('sweep rules', () => {
       await t.prisma.roundUp.count({ where: { userId: limited.s.userId, status: 'ROLLED_OVER' } }),
     ).toBe(2);
     expect(await bal(limited.s.userId, 'PENDING_ROUNDUPS')).toBe(750n);
+    // AML: investment capped by the tier limit raises an alert for compliance.
+    expect(
+      await t.prisma.amlAlert.findFirst({
+        where: { userId: limited.s.userId, rule: 'TIER_LIMIT_EXCEEDED' },
+      }),
+    ).not.toBeNull();
 
     expect(await debitOf(batch.id, paused.s.userId)).toBeNull();
     expect(
@@ -518,13 +525,82 @@ describe('sweep rules', () => {
   });
 });
 
+describe('ops actions on batches (reason required, audited)', () => {
+  it('ops can send a scheduled retry now instead of waiting 24 h', async () => {
+    const u = await user();
+    await spend(u, [260, 1230]);
+    await t.mock.inject({
+      method: 'POST',
+      url: '/mock/scenarios/debit-failure',
+      payload: { count: 1 },
+    });
+    const batch = await sweep.runWeeklySweep(friday(10));
+    await waitFor(async () => (await debitOf(batch.id, u.s.userId))?.status === 'RETRY_SCHEDULED');
+    const d = (await debitOf(batch.id, u.s.userId))!;
+    const ops = await createAdmin(t, 'OPS');
+    await t.http
+      .post(`/admin/v1/sweeps/${batch.id}/debits/${d.id}/retry`)
+      .set(...ops.auth)
+      .send({ reason: 'x' })
+      .expect(400);
+    await t.http
+      .post(`/admin/v1/sweeps/${batch.id}/debits/${d.id}/retry`)
+      .set(...ops.auth)
+      .send({ reason: 'Customer topped up their wallet; retry now' })
+      .expect(200);
+    await waitBatch(batch.id, 'CLOSED');
+    expect(await debitOf(batch.id, u.s.userId)).toMatchObject({ status: 'SUCCEEDED', attempts: 2 });
+    expect(
+      await t.prisma.auditLog.findFirst({
+        where: { action: 'DEBIT_RETRY_FORCED', entityId: d.id, actorId: ops.id },
+      }),
+    ).not.toBeNull();
+    await t.http
+      .post(`/admin/v1/sweeps/${batch.id}/debits/${d.id}/retry`)
+      .set(...ops.auth)
+      .send({ reason: 'Trying again for no reason' })
+      .expect(409);
+  });
+
+  it('ops can re-submit a subscription the fund rejected; the batch then closes', async () => {
+    const u = await user();
+    await spend(u, [260, 1230]);
+    await t.mock.inject({
+      method: 'POST',
+      url: '/mock/scenarios/fund-rejection',
+      payload: { count: 1 },
+    });
+    const batch = await sweep.runWeeklySweep(friday(11));
+    await waitFor(
+      async () =>
+        (await t.prisma.fundOrder.findFirst({ where: { sweepBatchId: batch.id } }))?.status ===
+        'REJECTED',
+    );
+    const rejected = (await t.prisma.fundOrder.findFirst({ where: { sweepBatchId: batch.id } }))!;
+    const ops = await createAdmin(t, 'OPS');
+    const res = await t.http
+      .post(`/admin/v1/sweeps/${batch.id}/orders/${rejected.id}/resubmit`)
+      .set(...ops.auth)
+      .send({ reason: 'Fund manager fixed the cut-off issue; resubmitting' })
+      .expect(200);
+    expect(res.body.idempotencyKey).toBe(`sub:${batch.id}:2`);
+    await waitBatch(batch.id, 'CLOSED');
+    expect(await bal(u.s.userId, 'IN_TRANSIT_TO_FUND')).toBe(0n);
+    expect(await bal(u.s.userId, 'FUND_UNITS_HELD')).toBeGreaterThan(0n);
+  });
+});
+
 describe('scheduling and ops', () => {
   it('registers the weekly sweep on SWEEP_CRON in Harare time', async () => {
     const sched = await t.app
-      .get(SweepSchedulerService)
+      .get(JobsSchedulerService)
       .queue.getJobScheduler(WEEKLY_SWEEP_SCHEDULER);
     expect(sched).toMatchObject({ pattern: '0 9 * * 5', tz: 'Africa/Harare' });
     expect(new Date(Number(sched!.next)).getUTCDay()).toBe(5);
+    const recon = await t.app
+      .get(JobsSchedulerService)
+      .queue.getJobScheduler(DAILY_RECON_SCHEDULER);
+    expect(recon).toMatchObject({ pattern: '30 6 * * *', tz: 'Africa/Harare' });
   });
 
   it('ops can list, inspect and run sweeps; read-only cannot run', async () => {

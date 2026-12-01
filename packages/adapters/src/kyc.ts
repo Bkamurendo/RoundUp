@@ -12,6 +12,8 @@ export type KycEvent =
       caseRef: string;
       status: KycResultStatus;
       reason?: string;
+      /** Sanctions/PEP screening, where the provider offers it. */
+      screening?: { sanctions: boolean; pep: boolean };
     }
   | { eventId: string; type: 'UNKNOWN'; occurredAt: string; rawType: string };
 
@@ -60,6 +62,14 @@ export class MockPartnersKycAdapter implements KycAdapter {
         caseRef: String(d.caseRef),
         status: d.status as KycResultStatus,
         ...(d.reason ? { reason: String(d.reason) } : {}),
+        ...(d.screening && typeof d.screening === 'object'
+          ? {
+              screening: {
+                sanctions: Boolean((d.screening as Record<string, unknown>).sanctions),
+                pep: Boolean((d.screening as Record<string, unknown>).pep),
+              },
+            }
+          : {}),
       };
     }
     return { eventId, type: 'UNKNOWN', occurredAt: env.occurredAt, rawType: env.type };

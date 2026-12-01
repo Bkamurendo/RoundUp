@@ -1,9 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { HttpError, type KycCase, type MockState } from './state.js';
 
-/** KYC outcome by test ID number: ending in 0 → REJECTED, 9 → NEEDS_REVIEW, else APPROVED. */
-export function kycOutcome(idNumber: string): Pick<KycCase, 'status' | 'reason'> {
+/**
+ * KYC outcome by test ID number: ending in 0 → REJECTED, 9 → NEEDS_REVIEW, 8 → APPROVED with a
+ * PEP screening hit, 7 → APPROVED with a sanctions hit, else APPROVED with clear screening.
+ */
+export function kycOutcome(idNumber: string): Pick<KycCase, 'status' | 'reason' | 'screening'> {
   const last = idNumber.replace(/\W/g, '').slice(-1);
+  if (last === '8') return { status: 'APPROVED', screening: { sanctions: false, pep: true } };
+  if (last === '7') return { status: 'APPROVED', screening: { sanctions: true, pep: false } };
   if (last === '0') return { status: 'REJECTED', reason: 'ID_NOT_VERIFIED' };
   if (last === '9') return { status: 'NEEDS_REVIEW', reason: 'SELFIE_MATCH_LOW_CONFIDENCE' };
   return { status: 'APPROVED' };
@@ -37,6 +42,7 @@ export function registerKyc(app: FastifyInstance, s: MockState): void {
         caseRef: kc.caseRef,
         status: kc.status,
         ...(kc.reason ? { reason: kc.reason } : {}),
+        screening: kc.screening ?? { sanctions: false, pep: false },
       });
     });
     return { caseRef: kc.caseRef };

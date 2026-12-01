@@ -66,6 +66,22 @@ export const envSchema = z
     MIN_INVEST_TIER: z.coerce.number().int().min(1).max(2).default(1),
     /** AML: alert when a user has more than this many active sources. */
     AML_MAX_ACTIVE_SOURCES: intFromEnv(1).default(3),
+    /** AML: alert on more than this many link/unlink actions in 30 days. */
+    AML_MAX_LINK_CHANGES_30D: intFromEnv(1).default(4),
+    /** AML: alert when the weekly top-up is ≥ this many times the user's average weekly round-ups… */
+    AML_TOPUP_RATIO: intFromEnv(1).default(5),
+    /** …and at least this amount (small top-ups are never unusual). */
+    AML_TOPUP_MIN_CENTS: intFromEnv(0).default(2000),
+
+    // Admin console
+    ADMIN_SESSION_TTL: z.string().default('8h'),
+    /** Comma-separated IPs allowed to use the admin API; empty = any. */
+    ADMIN_IP_ALLOWLIST: z.string().default(''),
+
+    // Reconciliation
+    RECON_CRON: z.string().default('30 6 * * *'),
+    /** Debits/orders without a result after this long are checked with the partner. */
+    RECON_STALE_HOURS: intFromEnv(1).default(24),
 
     // Fund (Phase 1: one fund). Empty = the earliest active fund in the database.
     FUND_ID: z.union([z.uuid(), z.literal('')]).default(''),

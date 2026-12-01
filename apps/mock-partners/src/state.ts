@@ -47,6 +47,8 @@ export interface KycCase {
   caseRef: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'NEEDS_REVIEW';
   reason?: string;
+  /** Sanctions / politically-exposed-person screening (COMPLIANCE_SECURITY.md). */
+  screening?: { sanctions: boolean; pep: boolean };
 }
 
 export interface Sms {

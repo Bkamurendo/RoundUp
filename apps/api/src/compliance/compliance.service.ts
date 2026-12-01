@@ -74,6 +74,38 @@ export class ComplianceService {
     }
   }
 
+  /** AML: frequent link/unlink activity (COMPLIANCE_SECURITY.md). */
+  async checkLinkChurn(userId: string): Promise<void> {
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const changes = await this.prisma.auditLog.count({
+      where: {
+        actorId: userId,
+        action: { in: ['SOURCE_LINK_STARTED', 'SOURCE_UNLINKED'] },
+        at: { gte: since },
+      },
+    });
+    if (changes > this.config.AML_MAX_LINK_CHANGES_30D) {
+      await this.raiseAlert(userId, 'FREQUENT_LINK_CHANGES', { changesIn30Days: changes });
+    }
+  }
+
+  /** AML: weekly top-up far above the user's usual round-ups. */
+  async checkTopupNorm(userId: string, topupCents: bigint): Promise<void> {
+    if (topupCents < BigInt(this.config.AML_TOPUP_MIN_CENTS)) return;
+    const since = new Date(Date.now() - 28 * 86_400_000);
+    const agg = await this.prisma.roundUp.aggregate({
+      where: { userId, createdAt: { gte: since }, status: { not: 'CANCELLED' } },
+      _sum: { roundupCents: true },
+    });
+    const weeklyAvg = (agg._sum.roundupCents ?? 0n) / 4n;
+    if (topupCents >= weeklyAvg * BigInt(this.config.AML_TOPUP_RATIO)) {
+      await this.raiseAlert(userId, 'TOPUP_ABOVE_NORM', {
+        topupCents: topupCents.toString(),
+        avgWeeklyRoundupCents: weeklyAvg.toString(),
+      });
+    }
+  }
+
   /** Raise an AML alert for the compliance queue (deduplicated per user + rule while open). */
   async raiseAlert(
     userId: string,

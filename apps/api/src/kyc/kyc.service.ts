@@ -269,10 +269,23 @@ export class KycService {
     caseRef: string,
     status: KycResultStatus,
     reason: string | undefined,
+    screening?: { sanctions: boolean; pep: boolean },
   ): Promise<string> {
     const c = await this.prisma.kycCase.findUnique({ where: { providerRef: caseRef } });
     if (!c) throw new Error('KYC case not found for provider reference (will retry)');
-    return this.applyResult(c, status, reason, { type: 'SYSTEM', source: 'PROVIDER' });
+    // Sanctions hit: never auto-approve — hold for compliance review. PEP: approve, flag for EDD.
+    const sanctionsHold = Boolean(screening?.sanctions) && status === 'APPROVED';
+    const outcome = await this.applyResult(
+      c,
+      sanctionsHold ? 'NEEDS_REVIEW' : status,
+      sanctionsHold ? 'SANCTIONS_SCREENING_HIT' : reason,
+      { type: 'SYSTEM', source: 'PROVIDER' },
+    );
+    if (screening?.sanctions)
+      await this.compliance.raiseAlert(c.userId, 'SANCTIONS_MATCH', { kycCaseId: c.id });
+    if (screening?.pep)
+      await this.compliance.raiseAlert(c.userId, 'PEP_MATCH', { kycCaseId: c.id });
+    return outcome;
   }
 
   /** Manual decision on a NEEDS_REVIEW case from the admin review queue. */

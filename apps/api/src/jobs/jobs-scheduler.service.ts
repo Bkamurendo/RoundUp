@@ -8,25 +8,29 @@ import {
 import type { AppConfig } from '@roundup/shared';
 import { Queue, Worker } from 'bullmq';
 import { APP_CONFIG } from '../config.module.js';
-import { SweepService } from './sweep.service.js';
+import { ReconciliationService } from '../reconciliation/reconciliation.service.js';
+import { SweepService } from '../sweep/sweep.service.js';
 
 export const JOBS_QUEUE = 'platform-jobs';
 export const WEEKLY_SWEEP_SCHEDULER = 'weekly-sweep';
+export const DAILY_RECON_SCHEDULER = 'daily-reconciliation';
 
 /**
- * Runs the weekly sweep on SWEEP_CRON in the business time zone (default Friday 09:00 Harare).
- * BullMQ job schedulers fire once per tick across all instances; the batch itself is unique per
- * week, so an extra run is harmless.
+ * Platform schedules (BullMQ job schedulers, business time zone):
+ * - weekly sweep on SWEEP_CRON (default Friday 09:00 Harare) — the batch is unique per week;
+ * - daily reconciliation on RECON_CRON (default 06:30 Harare) — reports are unique per date.
+ * Schedulers fire once per tick across all instances; an extra run is harmless either way.
  */
 @Injectable()
-export class SweepSchedulerService implements OnModuleInit, OnApplicationShutdown {
-  private readonly logger = new Logger('SweepScheduler');
+export class JobsSchedulerService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger('Jobs');
   queue!: Queue;
   private worker?: Worker;
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly sweep: SweepService,
+    private readonly recon: ReconciliationService,
   ) {}
 
   private connection() {
@@ -54,12 +58,23 @@ export class SweepSchedulerService implements OnModuleInit, OnApplicationShutdow
         opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } },
       },
     );
+    await this.queue.upsertJobScheduler(
+      DAILY_RECON_SCHEDULER,
+      { pattern: this.config.RECON_CRON, tz: this.config.TZ_BUSINESS },
+      {
+        name: DAILY_RECON_SCHEDULER,
+        opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } },
+      },
+    );
     this.worker = new Worker(
       JOBS_QUEUE,
       async (job) => {
-        if (job.name !== WEEKLY_SWEEP_SCHEDULER) return;
-        const batch = await this.sweep.runWeeklySweep(new Date());
-        this.logger.log(`weekly sweep ${batch.weekKey}: ${batch.status}`);
+        if (job.name === WEEKLY_SWEEP_SCHEDULER) {
+          const batch = await this.sweep.runWeeklySweep(new Date());
+          this.logger.log(`weekly sweep ${batch.weekKey}: ${batch.status}`);
+        } else if (job.name === DAILY_RECON_SCHEDULER) {
+          await this.recon.runDaily(new Date());
+        }
       },
       { connection: this.connection(), prefix: this.config.QUEUE_PREFIX },
     );

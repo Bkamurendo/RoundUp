@@ -23,7 +23,14 @@ export function priceOn(date: string): string {
   return p.toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toFixed(8);
 }
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+/** The fund's business date (Africa/Harare), used for confirmations and statements. */
+export const today = (now: Date = new Date()): string =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Harare',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
 
 export function registerFund(app: FastifyInstance, s: MockState): void {
   app.get<{ Params: { date: string } }>('/fund/prices/:date', async (req) => ({
