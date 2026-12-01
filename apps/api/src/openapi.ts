@@ -36,7 +36,7 @@ async function main(): Promise<void> {
     .useValue({})
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });
-  configureApp(app);
+  configureApp(app, config);
   const doc = buildOpenApi(app, config.APP_NAME);
   const out = resolve(__dirname, '../../../docs/openapi.json');
   writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`);

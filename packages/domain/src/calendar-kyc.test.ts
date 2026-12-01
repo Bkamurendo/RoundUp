@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { businessDate, weekKey } from './calendar.js';
-import { ageOn, canInvest, DEFAULT_TIER_POLICY, isAdult, tierRemainingCents } from './kyc.js';
+import {
+  ageOn,
+  canInvest,
+  compareNames,
+  DEFAULT_TIER_POLICY,
+  isAdult,
+  tierRemainingCents,
+} from './kyc.js';
 
 describe('calendar (Africa/Harare, UTC+2)', () => {
   it('uses the business time zone for dates', () => {
@@ -82,5 +89,30 @@ describe('business month', async () => {
     expect(
       businessMonthStart(new Date('2026-03-10T12:00:00Z'), 'Europe/London').toISOString(),
     ).toBe('2026-03-01T00:00:00.000Z');
+  });
+});
+
+describe('compareNames (payment source holder vs KYC name)', () => {
+  it('matches the same name regardless of case, order, accents and punctuation', () => {
+    expect(compareNames('Tendai Moyo', 'TENDAI MOYO')).toBe('MATCHED');
+    expect(compareNames('Tendai Moyo', 'Moyo, Tendai')).toBe('MATCHED');
+    expect(compareNames('Chipo Ndlovu-Sibanda', 'chipo ndlovu sibanda')).toBe('MATCHED');
+    expect(compareNames('Thérèse Dube', 'Therese Dube')).toBe('MATCHED');
+  });
+  it('allows a missing middle name but needs at least two agreeing words', () => {
+    expect(compareNames('Tendai Rufaro Moyo', 'Tendai Moyo')).toBe('MATCHED');
+    expect(compareNames('Tendai Moyo', 'Tendai Rufaro Moyo')).toBe('MATCHED');
+    expect(compareNames('Tendai Moyo', 'Moyo')).toBe('MISMATCHED');
+  });
+  it('flags different people', () => {
+    expect(compareNames('Tendai Moyo', 'Farai Moyo')).toBe('MISMATCHED');
+    expect(compareNames('Tendai Moyo', 'Tendai Moyo Chikwanha Extra')).toBe('MATCHED');
+    expect(compareNames('Tendai Moyo', 'Tendai Chikwanha')).toBe('MISMATCHED');
+  });
+  it('is UNVERIFIED when the partner gives no usable name', () => {
+    expect(compareNames('Tendai Moyo', undefined)).toBe('UNVERIFIED');
+    expect(compareNames('Tendai Moyo', '  ')).toBe('UNVERIFIED');
+    expect(compareNames('Tendai Moyo', '1234')).toBe('UNVERIFIED');
+    expect(compareNames('', 'Tendai Moyo')).toBe('UNVERIFIED');
   });
 });

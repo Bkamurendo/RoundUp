@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import type { AppConfig } from '@roundup/shared';
+import { AccountModule } from './account/account.module.js';
 import { AdaptersModule } from './adapters/adapters.module.js';
 import { AdminAuthModule } from './admin/admin-auth.module.js';
 import { AdminModule } from './admin/admin.module.js';
@@ -39,6 +40,7 @@ export class AppModule {
         NotificationsModule,
         AuthModule,
         UsersModule,
+        AccountModule,
         KycModule,
         SourcesModule,
         RoundUpsModule,

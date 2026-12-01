@@ -25,6 +25,17 @@ export function registerWallet(app: FastifyInstance, s: MockState): void {
     return src;
   };
 
+  /**
+   * The holder name the mock wallet reports: the name the same user gave at (mock) KYC. Wallet
+   * 077 000 0098 belongs to someone else (name mismatch); 077 000 0097 shares no holder name.
+   */
+  const holderName = (flow: { userRef: string; account: string }) => {
+    if (/770000097$/.test(flow.account)) return {};
+    if (/770000098$/.test(flow.account)) return { holderName: 'Somebody Else' };
+    const name = s.holderNames.get(flow.userRef);
+    return name ? { holderName: name } : {};
+  };
+
   app.post<{ Body: { userRef: string; account: string } }>('/wallet/links', async (req) => {
     const { userRef, account } = req.body ?? ({} as never);
     if (!userRef || !account)
@@ -45,6 +56,7 @@ export function registerWallet(app: FastifyInstance, s: MockState): void {
         consentRef: s.rng.id('cns'),
         mandateRef: s.rng.id('mdt'),
         maskedAccount: mask(flow.account),
+        ...holderName(flow),
       };
       s.sources.set(sourceRef, {
         sourceRef,

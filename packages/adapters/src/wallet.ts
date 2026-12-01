@@ -38,6 +38,8 @@ export interface WalletAdapter {
     consentRef: string;
     mandateRef: string;
     maskedAccount: string;
+    /** Account holder's name as the partner knows it, if the partner shares it (name match). */
+    holderName?: string;
   }>;
   revokeLink(sourceRef: string): Promise<void>;
   /** OPEN-QUESTION: Q1 — for partners without webhooks. */
@@ -86,6 +88,7 @@ export class MockPartnersWalletAdapter implements WalletAdapter {
       consentRef: string;
       mandateRef: string;
       maskedAccount: string;
+      holderName?: string;
     }>(`/wallet/links/${encodeURIComponent(flowId)}/complete`);
   }
 

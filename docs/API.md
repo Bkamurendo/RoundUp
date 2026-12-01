@@ -15,6 +15,8 @@ Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. 
 | POST | /auth/refresh | rotate tokens |
 | GET | /me | profile, KYC tier, limits |
 | POST | /me/consents | accept terms/risk/data consent versions |
+| GET | /me/export | all data held about the user, JSON (ID number masked) |
+| POST | /me/close | close the account (PIN): needs zero units and nothing in flight; unlinks all sources |
 
 ## KYC
 | POST | /kyc | submit details + document upload references |
@@ -24,7 +26,7 @@ Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. 
 ## Payment sources
 | GET | /sources | list |
 | POST | /sources | start linking (provider, account) → returns partner consent URL/flow ID |
-| POST | /sources/{id}/confirm | complete link after partner consent |
+| POST | /sources/{id}/confirm | complete link after partner consent; the holder name must match the KYC name (422 `NAME_MISMATCH`) |
 | DELETE | /sources/{id} | unlink (PIN) |
 
 ## Round-ups and settings
@@ -36,7 +38,7 @@ Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. 
 ## Portfolio
 | GET | /portfolio | units, latest price, value, invested, gain/loss |
 | GET | /activity?cursor= | unified timeline |
-| GET | /fund | fund details, licence, custodian, historical returns (labelled) |
+| GET | /fund | fund details, licence, custodian, historical returns (labelled), fee disclosure |
 | GET/POST/PUT/DELETE | /goals | savings goals |
 
 ## Withdrawals

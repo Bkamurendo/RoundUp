@@ -96,6 +96,7 @@ export class FundService {
       riskDisclosure: RISK_DISCLOSURE,
       documentsUrl: this.config.FUND_DOCUMENTS_URL,
       withdrawalServiceLevel: this.config.WITHDRAWAL_SLA_TEXT,
+      fees: this.config.FEE_DISCLOSURE,
     };
   }
 }

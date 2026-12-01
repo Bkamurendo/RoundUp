@@ -404,7 +404,7 @@ describe('payment sources', () => {
       .post(`/v1/sources/${start.body.id}/confirm`)
       .set(...bearer(s))
       .expect(200);
-    expect(confirmed.body).toMatchObject({ status: 'ACTIVE', nameCheck: 'UNVERIFIED' });
+    expect(confirmed.body).toMatchObject({ status: 'ACTIVE', nameCheck: 'MATCHED' });
     // Confirm is idempotent.
     await t.http
       .post(`/v1/sources/${start.body.id}/confirm`)
@@ -440,6 +440,37 @@ describe('payment sources', () => {
       await t.prisma.auditLog.findMany({ where: { actorId: s.userId }, select: { action: true } })
     ).map((a) => a.action);
     expect(actions).toEqual(expect.arrayContaining(['SOURCE_LINK_STARTED', 'SOURCE_LINKED']));
+  });
+
+  it('name on the account must match the KYC name; no name from the partner → review', async () => {
+    const s = await verifiedUser(t);
+    // Mock wallet: 077 000 0098 belongs to someone else.
+    const other = await link(s, '0770000098');
+    const res = await t.http
+      .post(`/v1/sources/${other.body.id}/confirm`)
+      .set(...bearer(s))
+      .expect(422);
+    expect(res.body.error.code).toBe('NAME_MISMATCH');
+    expect(
+      await t.prisma.paymentSource.findUniqueOrThrow({ where: { id: other.body.id } }),
+    ).toMatchObject({ status: 'REVOKED', nameCheck: 'MISMATCHED' });
+    expect(await t.prisma.amlAlert.findFirst({ where: { userId: s.userId } })).toMatchObject({
+      rule: 'SOURCE_NAME_MISMATCH',
+    });
+    expect(
+      await t.prisma.auditLog.count({
+        where: { entityId: other.body.id, action: 'SOURCE_NAME_MISMATCH' },
+      }),
+    ).toBe(1);
+
+    // 077 000 0097: the wallet shares no holder name → linked, flagged for compliance review.
+    const unverified = await linkAndConfirm(s, '0770000097');
+    expect(unverified).toMatchObject({ status: 'ACTIVE', nameCheck: 'UNVERIFIED' });
+    expect(
+      await t.prisma.amlAlert.findFirst({
+        where: { userId: s.userId, rule: 'SOURCE_NAME_UNVERIFIED' },
+      }),
+    ).toMatchObject({ details: { sourceId: unverified.id } });
   });
 
   it('rejects linking the same account twice', async () => {

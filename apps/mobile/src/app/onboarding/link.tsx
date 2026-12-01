@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Button, Card, Choice, ErrorText, Field, H1, Muted, P, Screen } from '../../components/ui';
+import { FeesCard } from '../../components/fees';
 import { ApiError } from '../../lib/api-client';
 import { useSession } from '../../lib/session';
 
@@ -70,6 +71,7 @@ export default function LinkScreen() {
           testID="link-account"
         />
       </Card>
+      <FeesCard />
       <ErrorText>{error}</ErrorText>
       {!pending ? (
         <Button

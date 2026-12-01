@@ -13,7 +13,8 @@ export type SmsTemplate =
   | 'SWEEP_INVESTED'
   | 'DEBIT_FAILED'
   | 'WITHDRAWAL_PAID'
-  | 'WITHDRAWAL_FAILED';
+  | 'WITHDRAWAL_FAILED'
+  | 'ACCOUNT_CLOSED';
 
 @Injectable()
 export class NotificationsService {

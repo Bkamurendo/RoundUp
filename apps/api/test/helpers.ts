@@ -47,15 +47,16 @@ export async function createTestApp(
   overrides: Record<string, string> = {},
   opts: { trustProxy?: boolean } = {},
 ): Promise<TestApp> {
+  const config = testConfig(overrides);
   const moduleRef = await Test.createTestingModule({
-    imports: [AppModule.register(testConfig(overrides))],
+    imports: [AppModule.register(config)],
   }).compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({
-    logger: false,
+    logger: process.env.TEST_LOGS ? ['error'] : false,
     rawBody: true,
   });
   if (opts.trustProxy) app.set('trust proxy', true);
-  configureApp(app);
+  configureApp(app, config);
   await app.init();
   return {
     app,

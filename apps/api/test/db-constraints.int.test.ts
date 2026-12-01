@@ -141,4 +141,38 @@ describe('database invariants', () => {
       }),
     ).rejects.toThrow();
   });
+
+  it('the runtime role can add to the audit log and ledger but never rewrite them', async () => {
+    const role = `roundup_test_app_${randomUUID().slice(0, 8)}`;
+    await db.$executeRawUnsafe(`CREATE ROLE "${role}" NOLOGIN`);
+    await db.$executeRawUnsafe(`GRANT "${role}" TO CURRENT_USER`);
+    await db.$executeRaw`SELECT roundup_grant_runtime_privileges(${role})`;
+    /** Run one statement as the runtime role. */
+    const asApp = (sql: string) =>
+      db.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL ROLE "${role}"`);
+        return tx.$executeRawUnsafe(sql);
+      });
+    try {
+      const action = `TEST_${randomUUID()}`;
+      await asApp(
+        `INSERT INTO audit_logs (actor_type, action, entity) VALUES ('SYSTEM', '${action}', 'Test')`,
+      );
+      await expect(asApp(`SELECT 1 FROM users LIMIT 1`)).resolves.toBeDefined();
+      for (const sql of [
+        `UPDATE audit_logs SET action = 'X' WHERE action = '${action}'`,
+        `DELETE FROM audit_logs WHERE action = '${action}'`,
+        `TRUNCATE audit_logs`,
+        `UPDATE journal_entries SET amount = amount WHERE false`,
+        `DELETE FROM journal_entries WHERE false`,
+        `ALTER TABLE audit_logs DISABLE TRIGGER USER`,
+        `SELECT * FROM _prisma_migrations`,
+      ]) {
+        await expect(asApp(sql), sql).rejects.toThrow(/permission denied|must be owner/);
+      }
+    } finally {
+      await db.$executeRawUnsafe(`DROP OWNED BY "${role}"`);
+      await db.$executeRawUnsafe(`DROP ROLE "${role}"`);
+    }
+  });
 });

@@ -10,7 +10,8 @@ webhooks). Real adapters are added later per partner without changing domain cod
 interface WalletAdapter {
   provider: string;                                   // 'MOCK' | 'ECOCASH' | 'ONEMONEY' | 'INNBUCKS' | 'BANK_X'
   startLink(input: { userRef: string; account: string }): Promise<{ flowId: string; redirectUrl?: string }>;
-  completeLink(flowId: string): Promise<{ sourceRef: string; consentRef: string; mandateRef: string; maskedAccount: string }>;
+  completeLink(flowId: string): Promise<{ sourceRef: string; consentRef: string; mandateRef: string; maskedAccount: string;
+    holderName?: string }>;                         // holder name, if shared, for the KYC name match
   revokeLink(sourceRef: string): Promise<void>;
   fetchTransactions?(sourceRef: string, since: Date): Promise<PartnerTransaction[]>; // if partner has no webhooks
   requestDebit(input: { sourceRef: string; mandateRef: string; amountCents: number; idempotencyKey: string;

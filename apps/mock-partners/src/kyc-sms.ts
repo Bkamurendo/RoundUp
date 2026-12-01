@@ -34,6 +34,7 @@ export function registerKyc(app: FastifyInstance, s: MockState): void {
     }
     // Only the outcome is kept; the ID number itself is never stored or logged by the mock.
     const outcome = kycOutcome(b.idNumber);
+    s.holderNames.set(b.userRef, b.fullName);
     const kc: KycCase = { caseRef: s.rng.id('kyc'), status: 'PENDING' };
     s.kycCases.set(kc.caseRef, kc);
     s.webhooks.later(s.opts.delays.kycMs, async () => {

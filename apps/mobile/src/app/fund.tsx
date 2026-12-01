@@ -39,6 +39,10 @@ export default function FundScreen() {
         ))}
         <Disclosure>{f.riskDisclosure}</Disclosure>
       </Card>
+      <Card testID="fund-fees">
+        <H2>Fees</H2>
+        <Muted>{f.fees}</Muted>
+      </Card>
       <Muted>Withdrawals are paid {f.withdrawalServiceLevel}.</Muted>
       <Button
         title="Fund documents"

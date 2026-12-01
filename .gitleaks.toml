@@ -1,0 +1,17 @@
+# Secret scanning config (CI `secrets` job). Extends the default rules; the allowlist covers
+# only obviously fake development/test values.
+title = "roundup-platform"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Development and test placeholders"
+regexes = [
+  '''change-me''',
+  '''(test|e2e|openapi|dev)[-_](only|access|refresh|webhook|encryption)[-_a-z]*''',
+]
+paths = [
+  '''pnpm-lock\.yaml''',
+  '''docs/openapi\.json''',
+]

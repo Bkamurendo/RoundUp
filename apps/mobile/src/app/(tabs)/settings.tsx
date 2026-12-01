@@ -1,5 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
+import { AccountActions } from '../../components/account-actions';
+import { FeesCard } from '../../components/fees';
 import { PinField, pinToken } from '../../components/pin';
 import {
   Button,
@@ -142,6 +144,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('/onboarding/link')}
         />
       </Card>
+      <FeesCard />
       <Card>
         <H2>Account</H2>
         <Row label="Phone" value={me?.phoneMasked ?? ''} />
@@ -149,6 +152,7 @@ export default function SettingsScreen() {
         <Row label="Monthly limit" value={me ? usd(me.limits.monthlyInvestmentLimitCents) : ''} />
         <Button title="Sign out" variant="secondary" onPress={signOut} testID="sign-out" />
       </Card>
+      <AccountActions />
     </Screen>
   );
 }

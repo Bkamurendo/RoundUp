@@ -92,6 +92,14 @@ export const envSchema = z
     MIN_WITHDRAWAL_CENTS: intFromEnv(1).default(100),
     // OPEN-QUESTION: Q11 — withdrawal service level the fund can commit to.
     WITHDRAWAL_SLA_TEXT: z.string().min(1).default('usually within 1 working day'),
+    // OPEN-QUESTION: Q6/Q9 — actual fees (transfer fees/IMTT, revenue model). Shown before the
+    // first investment and in settings (COMPLIANCE_SECURITY.md); replace once agreed.
+    FEE_DISCLOSURE: z
+      .string()
+      .min(1)
+      .default(
+        "The fund's management fee is already reflected in the unit price (see the fund documents). Your wallet or bank may charge its usual fee for the weekly collection.",
+      ),
 
     // Document storage for KYC uploads. OPEN-QUESTION: Q8 — hosting region / provider.
     STORAGE_ADAPTER: z.string().min(1).default('mock'),

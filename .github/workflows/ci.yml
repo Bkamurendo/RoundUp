@@ -56,3 +56,69 @@ jobs:
       - run: pnpm build
       - name: Dependency audit
         run: pnpm audit --prod --audit-level high
+
+  secrets:
+    # Secret scanning (COMPLIANCE_SECURITY.md). Scans the full history; findings fail the build.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: >-
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.18.4
+          detect --source=/repo --config=/repo/.gitleaks.toml --redact --verbose
+
+  e2e:
+    # Browser end-to-end tests: the admin console reconciliation flow and the mobile app journey
+    # (web build), each against a fresh database, the API and the mock partners.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: check
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: roundup
+          POSTGRES_PASSWORD: roundup
+          POSTGRES_DB: roundup
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U roundup" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://roundup:roundup@localhost:5432/roundup
+      REDIS_URL: redis://localhost:6379
+      E2E_SHOTS: ${{ github.workspace }}/e2e-shots
+      E2E_SCREENSHOT: ${{ github.workspace }}/e2e-shots/admin-recon-break.png
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Playwright + Chromium (the tests load Playwright from the global install)
+        run: |
+          npm install -g playwright@1.63.0
+          playwright install --with-deps chromium
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+      - run: pnpm build
+      - run: mkdir -p e2e-shots
+      - name: Admin console (reconciliation break)
+        run: pnpm --filter @roundup/admin e2e
+      - name: Mobile journey (web build)
+        run: pnpm --filter @roundup/mobile e2e
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: e2e-shots
+          if-no-files-found: ignore

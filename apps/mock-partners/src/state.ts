@@ -7,7 +7,13 @@ export interface LinkFlow {
   flowId: string;
   userRef: string;
   account: string;
-  completed?: { sourceRef: string; consentRef: string; mandateRef: string; maskedAccount: string };
+  completed?: {
+    sourceRef: string;
+    consentRef: string;
+    mandateRef: string;
+    maskedAccount: string;
+    holderName?: string;
+  };
 }
 
 export interface Source {
@@ -75,6 +81,8 @@ export class MockState {
   orders = new Map<string, FundOrder>();
   ordersByKey = new Map<string, FundOrder>();
   kycCases = new Map<string, KycCase>();
+  /** Name each userRef gave at KYC: the mock wallet's own record of who holds the account. */
+  holderNames = new Map<string, string>();
   sms: Sms[] = [];
   objects = new Map<string, { contentType: string; size: number; at: string }>();
   scenarios: Scenarios = {
@@ -98,6 +106,7 @@ export class MockState {
     this.orders.clear();
     this.ordersByKey.clear();
     this.kycCases.clear();
+    this.holderNames.clear();
     this.sms = [];
     this.objects.clear();
     this.scenarios = {

@@ -332,7 +332,18 @@ async function main() {
       `SELECT coalesce(sum(je.amount), 0) FROM journal_entries je JOIN ledger_accounts la ON la.id = je.account_id WHERE la.code = 'FUND_UNITS_HELD' AND la.owner_id = (SELECT id FROM users ORDER BY created_at DESC LIMIT 1)`,
     );
     if (heldAfter !== '0') throw new Error(`units left after withdraw-all: ${heldAfter}`);
-    log(`PASS — full journey; holding back to 0 units; screenshots in ${SHOTS}`);
+    log('holding back to 0 units');
+
+    // Close the account (PIN): signs out, unlinks the wallet, and blocks the account.
+    await id('tab-settings').click();
+    await id('fees').waitFor();
+    await id('close-account').click();
+    await id('action-pin').fill('4821');
+    await id('close-confirm').click();
+    await id('send-code').waitFor();
+    const status = sql(`SELECT status FROM users ORDER BY created_at DESC LIMIT 1`);
+    if (status !== 'CLOSED') throw new Error(`account status after closing: ${status}`);
+    log(`PASS — full journey through account closure; screenshots in ${SHOTS}`);
   } finally {
     await browser.close();
     web.close();

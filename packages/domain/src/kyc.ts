@@ -51,3 +51,35 @@ export function isAdult(
 ): boolean {
   return ageOn(dob, onDate) >= policy.minAgeYears;
 }
+
+export type NameCheck = 'MATCHED' | 'MISMATCHED' | 'UNVERIFIED';
+
+/** Upper-case letters only, accents removed, one space between words. */
+export function normaliseName(name: string): string[] {
+  return name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toUpperCase()
+    .replace(/[^A-Z\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/**
+ * Does the name on a payment source match the KYC name (COMPLIANCE_SECURITY.md)?
+ * Word order, case, accents and punctuation are ignored, and one name may leave out words the
+ * other has (middle names), as long as at least two words agree, including the surname-like last
+ * word of the shorter name. No holder name from the partner → UNVERIFIED (flag for review).
+ * OPEN-QUESTION: the exact matching rule should be confirmed with the wallet partners.
+ */
+export function compareNames(kycName: string, holderName: string | null | undefined): NameCheck {
+  if (!holderName?.trim()) return 'UNVERIFIED';
+  const a = normaliseName(kycName);
+  const b = normaliseName(holderName);
+  if (a.length === 0 || b.length === 0) return 'UNVERIFIED';
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const longSet = new Set(long);
+  if (!short.every((w) => longSet.has(w))) return 'MISMATCHED';
+  if (short.length === long.length) return 'MATCHED';
+  return short.length >= 2 ? 'MATCHED' : 'MISMATCHED';
+}

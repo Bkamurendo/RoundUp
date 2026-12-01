@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import type { WalletAdapter } from '@roundup/adapters';
-import { postRoundUpCancelled } from '@roundup/domain';
+import { compareNames, postRoundUpCancelled } from '@roundup/domain';
 import { type AppConfig, maskAccount, type SourceStartBody } from '@roundup/shared';
 import { type AdapterRegistry, WALLET_ADAPTERS } from '../adapters/adapters.module.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -158,6 +158,45 @@ export class SourcesService {
       throw partnerDown();
     }
 
+    // COMPLIANCE_SECURITY.md: the name on the account must match the KYC name (partner check if
+    // available, else flag for review). A mismatch is not linked: the consent is revoked again.
+    // OPEN-QUESTION: confirm the matching rule and whether a mismatch may go to manual review.
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const nameCheck = compareNames(user.name ?? '', link.holderName);
+    if (nameCheck === 'MISMATCHED') {
+      await this.adapter(this.slugOf(source.provider))
+        .revokeLink(link.sourceRef)
+        .catch(() => this.logger.warn(`Could not revoke mismatched link ${source.id}`));
+      await this.prisma.$transaction(async (tx) => {
+        await tx.paymentSource.update({
+          where: { id: source.id },
+          data: { status: 'REVOKED', nameCheck, linkFlowId: null, revokedAt: new Date() },
+        });
+        await this.audit.record(
+          {
+            actorType: 'SYSTEM',
+            action: 'SOURCE_NAME_MISMATCH',
+            entity: 'PaymentSource',
+            entityId: source.id,
+            after: { provider: source.provider },
+            ip,
+          },
+          tx,
+        );
+        await this.compliance.raiseAlert(
+          userId,
+          'SOURCE_NAME_MISMATCH',
+          { sourceId: source.id, provider: source.provider },
+          tx,
+        );
+      });
+      throw new ApiError(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'NAME_MISMATCH',
+        'The name on this account does not match your verified name. Link an account in your own name.',
+      );
+    }
+
     let activated: PaymentSource;
     try {
       activated = await this.prisma.$transaction(async (tx) => {
@@ -177,6 +216,7 @@ export class SourcesService {
             mandateId: mandate.id,
             linkedAt: new Date(),
             linkFlowId: null,
+            nameCheck,
           },
         });
         for (const c of [consent, mandate]) {
@@ -214,6 +254,12 @@ export class SourcesService {
       throw err;
     }
 
+    if (nameCheck === 'UNVERIFIED') {
+      await this.compliance.raiseAlert(userId, 'SOURCE_NAME_UNVERIFIED', {
+        sourceId: activated.id,
+        provider: activated.provider,
+      });
+    }
     const active = await this.prisma.paymentSource.count({ where: { userId, status: 'ACTIVE' } });
     if (active > this.config.AML_MAX_ACTIVE_SOURCES) {
       await this.compliance.raiseAlert(userId, 'MANY_SOURCES', { activeSources: active });

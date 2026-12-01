@@ -85,6 +85,22 @@ describe('mock-partners', () => {
       expect(a.mandateRef).toMatch(/^mdt_/);
     });
 
+    it('reports the holder name given at KYC (two test wallets: someone else / no name)', async () => {
+      const id = '63-123456A42';
+      await t.kyc.submit({
+        userRef: 'u9',
+        fullName: 'Tendai Moyo',
+        dob: '1990-01-01',
+        idNumber: id,
+      });
+      const named = async (account: string) =>
+        t.wallet.completeLink((await t.wallet.startLink({ userRef: 'u9', account })).flowId);
+      expect((await named('0771234567')).holderName).toBe('Tendai Moyo');
+      expect((await named('0770000098')).holderName).toBe('Somebody Else');
+      expect((await named('+263770000097')).holderName).toBeUndefined();
+      expect((await linked(t)).holderName).toBeUndefined(); // user-1 never did KYC
+    });
+
     it('rejects unknown flows with the standard error shape', async () => {
       await expect(t.wallet.completeLink('nope')).rejects.toMatchObject({
         status: 404,

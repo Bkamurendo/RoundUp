@@ -123,4 +123,5 @@ export interface FundInfo {
   riskDisclosure: string;
   documentsUrl: string;
   withdrawalServiceLevel: string;
+  fees: string;
 }

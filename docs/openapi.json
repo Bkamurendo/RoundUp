@@ -310,6 +310,49 @@
         ]
       }
     },
+    "/v1/me/export": {
+      "get": {
+        "operationId": "AccountController_export",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download all personal and financial data held about the user (JSON)",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/v1/me/close": {
+      "post": {
+        "operationId": "AccountController_close",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "pin-token": []
+          }
+        ],
+        "summary": "Close the account (PIN). Needs a zero balance and nothing in flight; unlinks every source",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/kyc/uploads": {
       "post": {
         "operationId": "KycController_upload",

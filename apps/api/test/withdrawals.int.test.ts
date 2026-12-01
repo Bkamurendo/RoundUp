@@ -13,6 +13,7 @@ import {
   bearer,
   createAdmin,
   createStack,
+  requestOtp,
   type Session,
   setPinAndGetToken,
   type Stack,
@@ -73,7 +74,7 @@ interface Investor {
 
 async function investor(): Promise<Investor> {
   const s = await verifiedUser(t);
-  const account = `0774${String(Date.now() % 1e5).padStart(5, '0')}${Math.floor(Math.random() * 9)}`;
+  const account = `0774${String(Date.now() % 1e5).padStart(5, '0')}${Math.floor(Math.random() * 9)}`; // never 077 000 009x (mock name-check wallets)
   const start = await t.http
     .post('/v1/sources')
     .set(...bearer(s))
@@ -116,10 +117,18 @@ async function giveUnits(u: Investor, cents: bigint, units: string) {
         status: 'SUCCEEDED',
         fundOrderId: order.id,
         attempts: 1,
+        createdAt: new Date(Date.now() - 2000),
       },
     });
     await tx.unitAllocation.create({
-      data: { fundOrderId: order.id, userId: u.s.userId, amountCents: cents, units },
+      // Units are allocated after the debit settles (a later transaction in a real sweep).
+      data: {
+        fundOrderId: order.id,
+        userId: u.s.userId,
+        amountCents: cents,
+        units,
+        createdAt: new Date(Date.now() - 1000),
+      },
     });
     await ledger.post(
       tx,
@@ -417,6 +426,7 @@ describe('portfolio, fund, activity and goals', () => {
       latestPrice: { pricePerUnit: price },
       historicalReturns: { label: 'Historical returns, not guaranteed', guaranteed: false },
       withdrawalServiceLevel: 'usually within 1 working day',
+      fees: expect.stringContaining('management fee'),
     });
     const byDays = Object.fromEntries(
       f.historicalReturns.periods.map((x: { days: number; returnPct: string | null }) => [
@@ -503,5 +513,77 @@ describe('portfolio, fund, activity and goals', () => {
       .set(...bearer(u.s))
       .expect(204);
     expect((await t.http.get('/v1/goals').set(...bearer(u.s))).body.goals).toHaveLength(0);
+  });
+});
+
+describe('data export and account closure', () => {
+  it('exports the user’s data with secrets masked, and audits it', async () => {
+    const u = await investor();
+    await giveUnits(u, 410n, '4.000000');
+    const res = await t.http
+      .get('/v1/me/export')
+      .set(...bearer(u.s))
+      .expect(200);
+    expect(res.body).toMatchObject({
+      profile: { phone: u.s.phone.e164, name: 'Tendai Moyo', kycTier: 1 },
+      kycCases: [{ status: 'APPROVED', idNumber: expect.stringMatching(/^\*+/) }],
+      paymentSources: [{ status: 'ACTIVE', provider: 'MOCK', nameCheck: 'MATCHED' }],
+      collections: [{ amountCents: '410', status: 'SUCCEEDED' }],
+      holding: { units: '4.000000' },
+    });
+    const text = JSON.stringify(res.body);
+    for (const secret of ['Enc', 'Hash', 'pin', 'partnerRef']) expect(text).not.toContain(secret);
+    expect(
+      await t.prisma.auditLog.count({ where: { actorId: u.s.userId, action: 'DATA_EXPORTED' } }),
+    ).toBe(1);
+  });
+
+  it('refuses to close while units are held', async () => {
+    const u = await investor();
+    await giveUnits(u, 200n, '1.900000');
+    const res = await t.http
+      .post('/v1/me/close')
+      .set(...bearer(u.s))
+      .set('X-PIN-Token', u.pinToken)
+      .expect(409);
+    expect(res.body.error).toMatchObject({ code: 'HOLDINGS_REMAIN', units: '1.900000' });
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: u.s.userId } })).status).toBe(
+      'ACTIVE',
+    );
+  });
+
+  it('closes with a PIN: unlinks at the partner, ends sessions, blocks sign-in', async () => {
+    const u = await investor();
+    await t.http
+      .post('/v1/me/close')
+      .set(...bearer(u.s))
+      .expect(401); // PIN token required
+    await t.http
+      .post('/v1/me/close')
+      .set(...bearer(u.s))
+      .set('X-PIN-Token', u.pinToken)
+      .expect(200, { status: 'CLOSED' });
+
+    const source = await t.prisma.paymentSource.findUniqueOrThrow({ where: { id: u.sourceId } });
+    expect(source.status).toBe('REVOKED');
+    expect(t.mock.state.sources.get(source.partnerRef!)?.active).toBe(false);
+    expect(
+      await t.prisma.refreshToken.count({ where: { userId: u.s.userId, revokedAt: null } }),
+    ).toBe(0);
+    expect(t.sms.lastTo(u.s.phone.e164, 'ACCOUNT_CLOSED')).toBeDefined();
+    expect(
+      await t.prisma.auditLog.findFirst({
+        where: { actorId: u.s.userId, action: 'ACCOUNT_CLOSED' },
+      }),
+    ).toMatchObject({ after: { status: 'CLOSED', sourcesUnlinked: 1 } });
+
+    // The old access token and a fresh sign-in are both refused.
+    const me = await t.http.get('/v1/me').set(...bearer(u.s));
+    expect(me.status).toBe(403);
+    const code = await requestOtp(t, u.s.phone);
+    const again = await t.http
+      .post('/v1/auth/otp/verify')
+      .send({ phone: u.s.phone.local, code, deviceId: u.s.deviceId });
+    expect(again.body.error.code).toBe('ACCOUNT_INACTIVE');
   });
 });

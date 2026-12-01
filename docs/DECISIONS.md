@@ -353,3 +353,34 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
     and the unused `employers`, `employer_admins` and `employer_invites` tables are dropped by
     migration `drop_employer_channel`. People download the app and sign up themselves. If a pilot
     cohort needs tracking later, a plain invite or campaign code on sign-up is enough.
+98. **Name match on payment sources (2026-12-01).** Found by the M10 security review: the
+    `name_check` column was never set. The wallet adapter now returns the holder's name if the
+    partner shares it, compared with the KYC name ignoring case, accents, punctuation and word
+    order; a missing middle name is allowed if at least two words agree. A mismatch is refused
+    and the partner link revoked, with an AML alert. No name from the partner → linked and flagged
+    for review (`COMPLIANCE_SECURITY.md`: "else flag for review"). **[confirm]** the rule with the
+    wallet partners, and whether a mismatch should go to manual review instead of being refused.
+99. **Account closure and data export (2026-12-01).** `GET /v1/me/export` returns everything we
+    hold (ID number masked, as the file may be stored insecurely). `POST /v1/me/close` (PIN)
+    needs zero units and no collection or withdrawal in flight, so no money is left with the fund
+    that the user can no longer reach. It unlinks every source at the partner, revokes sessions and
+    blocks sign-in with the same phone. Nothing is erased yet: financial records must be kept, and
+    the retention period for personal data is an open question. **[confirm]** retention period
+    and whether a closed account may be reopened.
+100.  **Fee disclosure (2026-12-01).** Config text `FEE_DISCLOSURE`, shown before the first
+      investment (link screen), in Settings and on the fund screen. The default makes no claim
+      about a platform fee. **[confirm]** wording once Q6 (transfer fees) and Q9 (revenue model)
+      are answered.
+101.  **Security headers (2026-12-01).** Written as a small middleware instead of adding helmet:
+      a JSON API needs only a few headers. Responses are `no-store` because they carry personal and
+      financial data. HSTS only in staging/production, where TLS terminates in front of the API.
+102.  **Least-privilege runtime DB role (2026-12-01).** Migrations run as the schema owner; the API
+      connects as a separate role with no UPDATE/DELETE/TRUNCATE on `audit_logs` and
+      `journal_entries`, no DDL (so it cannot disable the append-only triggers) and no access to
+      `_prisma_migrations`. Grants live in a SQL function from a migration, so tests exercise them;
+      `scripts/db-app-role.sh` creates or refreshes the role after each deploy. Local dev and tests
+      still connect as the owner (simpler), and a test runs the checks as the runtime role.
+103.  **CI runs secret scanning and the browser tests (2026-12-01).** gitleaks (pinned image)
+      scans full history. The admin and mobile end-to-end tests run in their own job after the
+      main checks, with Playwright installed in CI only (pinned to the version used here);
+      screenshots are uploaded as an artifact.
