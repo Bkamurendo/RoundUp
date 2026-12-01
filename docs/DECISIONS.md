@@ -414,3 +414,9 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
 107.  **Backups are encrypted with age to a public key (2026-12-01).** The machine that takes
       backups can't decrypt them; the private key is only needed for restores. The restore drill is
       a script that checks ledger integrity, so it gets run rather than skipped.
+108.  **Partner conformance kit (2026-12-01).** Real partner APIs aren't available, so instead
+      of guessing at adapters we wrote down, as executable suites, what the platform needs from
+      any wallet or fund partner (`packages/conformance`, `docs/PARTNER_INTEGRATION.md`). Each
+      partner gets a small harness for its sandbox. Missing capabilities, such as no holder name or
+      no transaction webhooks, are declared and reported, not hidden. CI runs the suites against
+      the mock partners so the mock stays an honest stand-in.

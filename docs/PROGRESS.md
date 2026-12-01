@@ -279,6 +279,24 @@ and are operational:
 1. run the API as the runtime DB role;
 2. a first restore drill.
 
+## After M10 — pilot readiness (2026-12-01)
+
+- **Monitoring and alerting** (`docs/MONITORING.md`):
+  - 13 alert rules: sweep, partner queues, reconciliation, payouts and withdrawals, complaints,
+    KYC reviews;
+  - posted to a Slack/Teams/pager webhook, with FIRING, reminders and RESOLVED;
+  - Prometheus `/metrics` and rules; active alerts on the console overview;
+  - JSON logs.
+- **Backups:** `scripts/backup.sh`. Backups are age-encrypted to a public key; a restore drill
+  checks ledger integrity, migrations and the append-only protections. It was tested here,
+  including with a tampered file and the wrong key.
+- **Partner conformance kit** (`packages/conformance`, `docs/PARTNER_INTEGRATION.md`):
+  - wallet and fund suites, run against the mock in CI, and against a partner sandbox with
+    `CONFORMANCE_TARGET`;
+  - the list of questions for partners.
+- **Not done:** production container images and a deploy pipeline. They need the hosting
+  decision (Q8); Docker isn't available in this environment.
+
 ### Open items for the product owner
 
 - Confirm the **[confirm]** decisions in `DECISIONS.md` (#7–#10, #15, #23, #24, #39, #40, #51, #52, #55, #59, #61, #65, #74, #79, #96, #98–#100).

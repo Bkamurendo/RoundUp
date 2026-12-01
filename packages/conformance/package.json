@@ -1,0 +1,22 @@
+{
+  "name": "@roundup/conformance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Partner adapter conformance suites (docs/PARTNER_INTEGRATION.md)",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run",
+    "sandbox": "CONFORMANCE_TARGET=${CONFORMANCE_TARGET:-mock} vitest run --config vitest.sandbox.config.mts"
+  },
+  "dependencies": {
+    "@roundup/adapters": "workspace:*",
+    "@roundup/domain": "workspace:*",
+    "@roundup/mock-partners": "workspace:*"
+  },
+  "devDependencies": {
+    "@roundup/config": "workspace:*"
+  }
+}

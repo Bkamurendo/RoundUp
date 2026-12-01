@@ -283,6 +283,22 @@ importers:
 
   packages/config: {}
 
+  packages/conformance:
+    dependencies:
+      '@roundup/adapters':
+        specifier: workspace:*
+        version: link:../adapters
+      '@roundup/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@roundup/mock-partners':
+        specifier: workspace:*
+        version: link:../../apps/mock-partners
+    devDependencies:
+      '@roundup/config':
+        specifier: workspace:*
+        version: link:../config
+
   packages/domain:
     dependencies:
       decimal.js:
