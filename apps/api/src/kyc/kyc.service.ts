@@ -349,7 +349,7 @@ export class KycService {
     });
 
     if (status !== 'NEEDS_REVIEW') {
-      await this.notifications.sendSms({
+      await this.notifications.notify({
         userId: user.id,
         phone: this.crypto.decrypt(user.phoneEnc),
         template: 'KYC_RESULT',

@@ -84,6 +84,8 @@ export class MockState {
   /** Name each userRef gave at KYC: the mock wallet's own record of who holds the account. */
   holderNames = new Map<string, string>();
   sms: Sms[] = [];
+  /** Push notifications sent to test devices (GET /mock/push). */
+  pushes: { token: string; title: string; body: string; at: string }[] = [];
   objects = new Map<string, { contentType: string; size: number; at: string }>();
   scenarios: Scenarios = {
     debitFailures: { remaining: 0, reason: 'DECLINED' },
@@ -108,6 +110,7 @@ export class MockState {
     this.kycCases.clear();
     this.holderNames.clear();
     this.sms = [];
+    this.pushes = [];
     this.objects.clear();
     this.scenarios = {
       debitFailures: { remaining: 0, reason: 'DECLINED' },

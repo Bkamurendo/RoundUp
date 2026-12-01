@@ -307,3 +307,11 @@ dd {
 .alert-line.critical {
   border-left-color: var(--bad);
 }
+.stack {
+  white-space: pre-wrap;
+  font-size: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 12px;
+  overflow-x: auto;
+}

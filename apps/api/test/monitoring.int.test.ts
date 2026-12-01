@@ -5,6 +5,7 @@ import { weekKey } from '@roundup/domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { AlertNotifierService } from '../src/monitoring/alert-notifier.service.js';
 import { AlertsService } from '../src/monitoring/alerts.service.js';
+import { ClientErrorsService } from '../src/client-errors/client-errors.service.js';
 import { createAdmin, createTestApp, type TestApp } from './helpers.js';
 
 /**
@@ -39,6 +40,7 @@ beforeAll(async () => {
     DATABASE_URL: inject('monitoringDatabaseUrl'),
     WORKERS_ENABLED: 'false',
     METRICS_TOKEN: 'metrics-test-token',
+    ALERT_CRASHES_PER_HOUR: '2',
     ALERT_WEBHOOK_URL: `http://127.0.0.1:${port}/hook`,
   });
   alerts = t.app.get(AlertsService);
@@ -58,6 +60,7 @@ beforeEach(async () => {
   await t.prisma.outboxMessage.deleteMany();
   await t.prisma.webhookEvent.deleteMany();
   await t.prisma.opsAlert.deleteMany();
+  await t.prisma.clientError.deleteMany();
 });
 
 const codes = async (now: Date) => (await alerts.evaluate(now)).map((a) => a.code).sort();
@@ -267,5 +270,72 @@ describe('metrics and the console', () => {
       }),
     ]);
     await t.http.get('/admin/v1/ops/alerts').expect(401);
+  });
+});
+
+describe('app crash reports', () => {
+  const crash = (over: Record<string, unknown> = {}) =>
+    t.http.post('/v1/client-errors').send({
+      message: 'TypeError: undefined is not an object (evaluating me.limits)',
+      stack:
+        'TypeError: undefined is not an object\n    at HomeScreen (src/app/(tabs)/home.tsx:42:13)\n    at render (react.js:1:1)',
+      fatal: true,
+      appVersion: '1.0.0',
+      platform: 'android',
+      osVersion: '13',
+      route: '/(tabs)/home',
+      installId: 'rn-0123',
+      ...over,
+    });
+
+  it('stores reports scrubbed of personal data, grouped by cause, for ops', async () => {
+    await crash().expect(202);
+    await crash({ message: 'TypeError: undefined is not an object (evaluating me.limits)' }).expect(
+      202,
+    );
+    await crash({
+      message: 'Network request failed for +263771234567 tendai@example.com',
+      stack: undefined,
+      fatal: false,
+      installId: 'rn-other',
+    }).expect(202);
+    await crash({ platform: 'symbian' }).expect(400);
+
+    const stored = await t.prisma.clientError.findMany();
+    expect(JSON.stringify(stored)).not.toMatch(/771234567|tendai@|rn-0123/);
+
+    const viewer = await createAdmin(t, 'READ_ONLY');
+    const res = await t.http
+      .get('/admin/v1/app-errors')
+      .set(...viewer.auth)
+      .expect(200);
+    expect(res.body.groups).toHaveLength(2);
+    expect(res.body.groups[0]).toMatchObject({
+      count: 2,
+      fatal: 2,
+      installs: 1,
+      versions: ['1.0.0'],
+    });
+    const detail = await t.http
+      .get(`/admin/v1/app-errors/${res.body.groups[0].fingerprint}`)
+      .set(...viewer.auth)
+      .expect(200);
+    expect(detail.body.stack).toContain('home.tsx:42:13');
+    await t.http.get('/admin/v1/app-errors').expect(401);
+  });
+
+  it('a crash spike raises APP_CRASHES; old reports are pruned after 90 days', async () => {
+    for (let i = 0; i < 3; i++) await crash().expect(202);
+    expect((await alerts.evaluate()).map((a) => a.code)).toContain('APP_CRASHES');
+    await t.prisma.clientError.updateMany({
+      data: { receivedAt: new Date(Date.now() - 91 * 86_400_000) },
+    });
+    expect(await t.app.get(ClientErrorsService).prune()).toBe(3);
+  });
+
+  it('rate-limits reports per IP', async () => {
+    let limited = false;
+    for (let i = 0; i < 40 && !limited; i++) limited = (await crash()).status === 429;
+    expect(limited).toBe(true);
   });
 });

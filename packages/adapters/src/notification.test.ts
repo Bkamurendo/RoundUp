@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { MockNotificationAdapter } from './notification.js';
+import { describe, expect, it, vi } from 'vitest';
+import { ExpoPushAdapter, MockNotificationAdapter, PushTokenInvalidError } from './notification.js';
 
 describe('MockNotificationAdapter', () => {
   it('records messages and finds the latest per recipient/template', async () => {
@@ -18,5 +18,46 @@ describe('MockNotificationAdapter', () => {
     const a = new MockNotificationAdapter(2);
     for (const n of ['1', '2', '3']) await a.sendSms(n, 'T', {});
     expect(a.outbox.map((m) => m.to)).toEqual(['2', '3']);
+  });
+});
+
+describe('ExpoPushAdapter', () => {
+  const reply = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+  it('sends title and body to the token, with the access token when configured', async () => {
+    const fetchFn = vi.fn(async () => reply({ data: { status: 'ok', id: 'ticket-1' } }));
+    const push = new ExpoPushAdapter({ accessToken: 'secret', fetchFn: fetchFn as typeof fetch });
+    await push.sendPush('ExponentPushToken[x]', 'Title', 'Body');
+    const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://exp.host/--/api/v2/push/send');
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      to: 'ExponentPushToken[x]',
+      title: 'Title',
+      body: 'Body',
+    });
+    expect((init.headers as Record<string, string>).authorization).toBe('Bearer secret');
+  });
+
+  it('reports an unregistered device so the token is dropped', async () => {
+    const push = new ExpoPushAdapter({
+      fetchFn: (async () =>
+        reply({
+          data: { status: 'error', details: { error: 'DeviceNotRegistered' } },
+        })) as typeof fetch,
+    });
+    await expect(push.sendPush('t', 'a', 'b')).rejects.toBeInstanceOf(PushTokenInvalidError);
+  });
+
+  it('other failures are ordinary errors (the caller falls back to SMS)', async () => {
+    const rateLimited = new ExpoPushAdapter({
+      fetchFn: (async () =>
+        reply({
+          data: { status: 'error', details: { error: 'MessageRateExceeded' } },
+        })) as typeof fetch,
+    });
+    await expect(rateLimited.sendPush('t', 'a', 'b')).rejects.toThrow('MessageRateExceeded');
+    const down = new ExpoPushAdapter({ fetchFn: (async () => reply({}, 503)) as typeof fetch });
+    await expect(down.sendPush('t', 'a', 'b')).rejects.toThrow('HTTP 503');
   });
 });

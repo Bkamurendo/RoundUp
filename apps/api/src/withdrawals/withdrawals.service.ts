@@ -471,7 +471,7 @@ export class WithdrawalsService implements OnModuleInit {
     vars: Record<string, string>,
   ) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    await this.notifications.sendSms({
+    await this.notifications.notify({
       userId,
       phone: this.crypto.decrypt(user.phoneEnc),
       template,

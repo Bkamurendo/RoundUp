@@ -93,6 +93,14 @@ export const envSchema = z
     SWEEP_PLAN_CONCURRENCY: intFromEnv(1).default(8),
     WEBHOOK_CONCURRENCY: intFromEnv(1).default(16),
     NOTIFY_CONCURRENCY: intFromEnv(1).default(10),
+    /**
+     * Push notifications for informational messages (SMS stays for security messages and as
+     * the fallback): `notification` = the NOTIFICATION_ADAPTER's own push (mock in dev),
+     * `expo` = Expo push service (production Android app), `off` = SMS only.
+     */
+    PUSH_ADAPTER: z.enum(['notification', 'expo', 'off']).default('notification'),
+    /** Expo "enhanced security" access token (secret). Optional. */
+    EXPO_ACCESS_TOKEN: z.string().default(''),
 
     // Monitoring (docs/MONITORING.md).
     LOG_FORMAT: z.enum(['text', 'json']).default('text'),
@@ -109,6 +117,8 @@ export const envSchema = z
     ALERT_RECON_MAX_AGE_HOURS: intFromEnv(1).default(26),
     /** Withdrawals not paid after this long (the stated service level is 1 working day). */
     ALERT_WITHDRAWAL_HOURS: intFromEnv(1).default(48),
+    /** App crashes (fatal errors) in the last hour above this raise APP_CRASHES. */
+    ALERT_CRASHES_PER_HOUR: intFromEnv(1).default(20),
 
     // Fund (Phase 1: one fund). Empty = the earliest active fund in the database.
     FUND_ID: z.union([z.uuid(), z.literal('')]).default(''),

@@ -74,6 +74,23 @@ export function registerSms(app: FastifyInstance, s: MockState): void {
     },
   );
 
+  app.post<{ Body: { token: string; title: string; body: string } }>(
+    '/push',
+    async (req, reply) => {
+      const b = req.body ?? ({} as never);
+      if (!b.token || !b.title || !b.body)
+        throw new HttpError(400, 'INVALID_REQUEST', 'token, title and body are required');
+      s.pushes.push({ token: b.token, title: b.title, body: b.body, at: new Date().toISOString() });
+      if (s.pushes.length > 1000) s.pushes.shift();
+      return reply.code(202).send({ accepted: true });
+    },
+  );
+
+  /** Developer inbox for push notifications (mock only). */
+  app.get<{ Querystring: { token?: string } }>('/mock/push', async (req) => ({
+    pushes: s.pushes.filter((p) => !req.query.token || p.token === req.query.token).reverse(),
+  }));
+
   /** Developer inbox: read OTPs and alerts sent to test phones (mock only). */
   app.get<{ Querystring: { to?: string; template?: string } }>('/mock/sms', async (req) => ({
     messages: s.sms

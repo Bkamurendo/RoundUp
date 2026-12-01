@@ -192,3 +192,23 @@ export const reconRunSchema = z.object({
     .optional(),
 });
 export type ReconRunBody = z.infer<typeof reconRunSchema>;
+
+/** `PUT /v1/me/push-token`: the device's push token (Expo or FCM). */
+export const pushTokenSchema = z.object({
+  token: z.string().trim().min(10).max(4096).regex(/^\S+$/, 'no whitespace'),
+});
+export type PushTokenBody = z.infer<typeof pushTokenSchema>;
+
+/** `POST /v1/client-errors`: an app crash or unhandled error (scrubbed again on the server). */
+export const clientErrorSchema = z.object({
+  message: z.string().trim().min(1).max(1000),
+  stack: z.string().max(8000).optional(),
+  fatal: z.boolean().default(false),
+  appVersion: z.string().trim().max(40),
+  platform: z.enum(['android', 'ios', 'web']),
+  osVersion: z.string().trim().max(40).optional(),
+  route: z.string().trim().max(200).optional(),
+  installId: z.string().trim().max(100).optional(),
+  occurredAt: z.iso.datetime().optional(),
+});
+export type ClientErrorBody = z.infer<typeof clientErrorSchema>;

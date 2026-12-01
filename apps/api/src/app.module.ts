@@ -5,6 +5,7 @@ import { AdaptersModule } from './adapters/adapters.module.js';
 import { AdminAuthModule } from './admin/admin-auth.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { AuditModule } from './audit/audit.module.js';
+import { ClientErrorsModule } from './client-errors/client-errors.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { ComplianceModule } from './compliance/compliance.module.js';
 import { ConfigModule } from './config.module.js';
@@ -43,6 +44,7 @@ export class AppModule {
         AuthModule,
         UsersModule,
         AccountModule,
+        ClientErrorsModule,
         KycModule,
         SourcesModule,
         RoundUpsModule,

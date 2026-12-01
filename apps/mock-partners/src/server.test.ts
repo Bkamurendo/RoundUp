@@ -456,6 +456,23 @@ describe('mock-partners', () => {
       const res = await t.app.inject({ method: 'GET', url: '/mock/sms?to=%2B263770000001' });
       expect(res.json().messages[0]).toMatchObject({ template: 'OTP', vars: { code: '123456' } });
     });
+
+    it('collects push notifications in a developer inbox', async () => {
+      const push = new MockPartnersNotificationAdapter(t.url);
+      await push.sendPush('ExponentPushToken[abc]', 'Round-ups invested', 'Open the app');
+      await expect(
+        push.sendPush('ExponentPushToken[unregistered]', 't', 'b'),
+      ).rejects.toMatchObject({
+        name: 'PushTokenInvalidError',
+      });
+      const res = await t.app.inject({
+        method: 'GET',
+        url: '/mock/push?token=ExponentPushToken%5Babc%5D',
+      });
+      expect(res.json().pushes).toEqual([
+        expect.objectContaining({ title: 'Round-ups invested', body: 'Open the app' }),
+      ]);
+    });
   });
 });
 

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, NETWORK_ERROR, type TokenStore } from './api-client';
 import { nextStep } from './flow';
 import { parseUsd, statusLabel, usd } from './format';
+import { pushPlan } from './push-plan';
+import { buildReport } from './crash-report';
 
 function memoryStore(
   init: Record<string, string> = {},
@@ -153,5 +155,63 @@ describe('format', () => {
     expect(statusLabel('SWEPT')).toBe('Invested');
     expect(statusLabel('ROLLED_OVER')).toBe('Carried to next week');
     expect(statusLabel('WHATEVER')).toBe('WHATEVER');
+  });
+});
+
+describe('pushPlan', () => {
+  const base = {
+    isDevice: true,
+    permission: 'undetermined' as const,
+    canAskAgain: true,
+    askedBefore: false,
+    projectId: 'p1',
+  };
+  it('asks once, then registers when granted', () => {
+    expect(pushPlan(base)).toEqual({ action: 'ask-permission' });
+    expect(pushPlan({ ...base, askedBefore: true })).toEqual({
+      action: 'skip',
+      reason: 'already-asked',
+    });
+    expect(pushPlan({ ...base, permission: 'granted', askedBefore: true })).toEqual({
+      action: 'register',
+      projectId: 'p1',
+    });
+  });
+  it('skips emulators, builds without a project id, and permanent refusals', () => {
+    expect(pushPlan({ ...base, isDevice: false })).toMatchObject({ reason: 'not-a-device' });
+    expect(pushPlan({ ...base, projectId: undefined })).toMatchObject({ reason: 'no-project-id' });
+    expect(pushPlan({ ...base, permission: 'denied', canAskAgain: false })).toMatchObject({
+      reason: 'denied',
+    });
+  });
+});
+
+describe('buildReport', () => {
+  it('describes the error compactly with app context', () => {
+    const err = new TypeError('boom');
+    const r = buildReport(err, {
+      fatal: true,
+      appVersion: '1.2.0',
+      platform: 'android',
+      osVersion: 33,
+      route: '/(tabs)/home',
+      installId: 'rn-1',
+      now: new Date('2027-01-01T00:00:00Z'),
+    });
+    expect(r).toMatchObject({
+      message: 'TypeError: boom',
+      fatal: true,
+      appVersion: '1.2.0',
+      platform: 'android',
+      osVersion: '33',
+      route: '/(tabs)/home',
+      occurredAt: '2027-01-01T00:00:00.000Z',
+    });
+    expect(r.stack).toContain('boom');
+  });
+  it('accepts thrown non-errors and unknown platforms', () => {
+    const r = buildReport('plain string', { fatal: false, appVersion: '1', platform: 'macos' });
+    expect(r).toMatchObject({ message: 'Error: plain string', platform: 'web' });
+    expect(r.message.length).toBeLessThanOrEqual(1000);
   });
 });

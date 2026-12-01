@@ -17,6 +17,9 @@ Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. 
 | POST | /me/consents | accept terms/risk/data consent versions |
 | GET | /me/export | all data held about the user, JSON (ID number masked) |
 | POST | /me/close | close the account (PIN): needs zero units and nothing in flight; unlinks all sources |
+| PUT | /me/push-token | register this device's push token (informational notifications) |
+| DELETE | /me/push-token | stop push to this device (sign-out) |
+| POST | /client-errors | app crash report (public, rate-limited, scrubbed) |
 
 ## KYC
 | POST | /kyc | submit details + document upload references |
@@ -58,7 +61,8 @@ Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. 
 Users, KYC queue/decisions, batches (list, detail, retry with reason), reconciliation reports,
 AML alerts, audit log, tickets. Every admin write is audited.
 Ops queues: `GET /ops/queues` (waiting/failed partner calls and webhooks), `POST /ops/requeue`
-(OPS; reason) retries everything that failed after an outage. `GET /ops/alerts`: alerts firing now, with runbooks.
+(OPS; reason) retries everything that failed after an outage. `GET /ops/alerts`: alerts firing now, with runbooks. `GET /app-errors`, `GET /app-errors/{fingerprint}`: app
+crash reports grouped by cause.
 
 ## Monitoring
 `GET /metrics` (no `/v1` prefix): Prometheus metrics; disabled unless `METRICS_TOKEN` is set,

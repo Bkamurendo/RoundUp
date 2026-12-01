@@ -454,7 +454,7 @@ export class SweepService implements OnModuleInit {
     });
     if (!outcome) return;
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: outcome.instr.userId } });
-    await this.notifications.sendSms({
+    await this.notifications.notify({
       userId: user.id,
       phone: this.crypto.decrypt(user.phoneEnc),
       template: 'DEBIT_FAILED',
@@ -791,7 +791,7 @@ export class SweepService implements OnModuleInit {
     await mapLimit(allocs, this.config.NOTIFY_CONCURRENCY, async (a) => {
       const phoneEnc = users.get(a.userId);
       if (!phoneEnc) return;
-      await this.notifications.sendSms({
+      await this.notifications.notify({
         userId: a.userId,
         phone: this.crypto.decrypt(phoneEnc),
         template: 'SWEEP_INVESTED',

@@ -294,6 +294,14 @@ and are operational:
   - wallet and fund suites, run against the mock in CI, and against a partner sandbox with
     `CONFORMANCE_TARGET`;
   - the list of questions for partners.
+- **Android release work:**
+  - **Push notifications:** informational messages go by push, with no amounts on the lock
+    screen; security messages always go by SMS; SMS is the fallback.
+  - **Crash reporting:** self-hosted, scrubbed, grouped in the console, with an alert on
+    spikes.
+  - **Store builds:** EAS build profiles and a trimmed Android manifest.
+  - **`docs/RELEASE_ANDROID.md`:** Play setup, the data safety answers and the device test
+    checklist.
 - **Not done:** production container images and a deploy pipeline. They need the hosting
   decision (Q8); Docker isn't available in this environment.
 

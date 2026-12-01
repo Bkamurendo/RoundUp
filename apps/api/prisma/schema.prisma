@@ -170,18 +170,24 @@ model User {
 }
 
 model Device {
-  id          String   @id @default(uuid()) @db.Uuid
-  userId      String   @map("user_id") @db.Uuid
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
   /// Client-generated stable device identifier.
-  deviceKey   String   @map("device_key")
-  label       String?
-  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz
-  lastSeenAt  DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+  deviceKey     String    @map("device_key")
+  label         String?
+  firstSeenAt   DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz
+  lastSeenAt    DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
+  /// Encrypted push token (Expo/FCM) for informational notifications; null = none.
+  pushTokenEnc  String?   @map("push_token_enc")
+  /// Keyed hash of the push token: one token belongs to one device/user at a time.
+  pushTokenHash String?   @map("push_token_hash")
+  pushUpdatedAt DateTime? @map("push_updated_at") @db.Timestamptz
 
   user          User           @relation(fields: [userId], references: [id])
   refreshTokens RefreshToken[]
 
   @@unique([userId, deviceKey])
+  @@index([pushTokenHash])
   @@map("devices")
 }
 
@@ -838,4 +844,27 @@ model OpsAlert {
   resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz
 
   @@map("ops_alerts")
+}
+
+/// App crashes and unhandled errors reported by the mobile app (docs/MONITORING.md). Text is
+/// scrubbed of personal data before it is stored; kept for 90 days.
+model ClientError {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Groups the same error: hash of the message and the top stack frame.
+  fingerprint String
+  message     String
+  stack       String?
+  fatal       Boolean  @default(false)
+  appVersion  String   @map("app_version")
+  platform    String
+  osVersion   String?  @map("os_version")
+  route       String?
+  /// Keyed hash of the install id (counts affected installs without identifying anyone).
+  installHash String?  @map("install_hash")
+  occurredAt  DateTime @map("occurred_at") @db.Timestamptz
+  receivedAt  DateTime @default(now()) @map("received_at") @db.Timestamptz
+
+  @@index([fingerprint, receivedAt])
+  @@index([receivedAt])
+  @@map("client_errors")
 }

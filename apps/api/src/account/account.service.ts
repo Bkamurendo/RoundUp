@@ -215,6 +215,10 @@ export class AccountService {
         data: { revokedAt: new Date() },
       });
       await tx.roundUpSettings.updateMany({ where: { userId }, data: { paused: true } });
+      await tx.device.updateMany({
+        where: { userId },
+        data: { pushTokenEnc: null, pushTokenHash: null, pushUpdatedAt: new Date() },
+      });
       await this.audit.record(
         {
           actorType: 'USER',

@@ -1,11 +1,18 @@
 import { Redirect, Tabs } from 'expo-router';
+import { useEffect } from 'react';
 import { colors } from '../../components/ui';
+import { setUpPush } from '../../lib/push';
 import { useSession } from '../../lib/session';
 
 /** Text-only tab bar: no icon fonts or images to download. */
 export default function TabsLayout() {
-  const { step } = useSession();
-  if (step && step !== '/(tabs)/home') return <Redirect href={step} />;
+  const { step, api } = useSession();
+  const onboarded = step === '/(tabs)/home';
+  // Once onboarding is done: offer notifications (informational updates; SMS otherwise).
+  useEffect(() => {
+    if (onboarded) void setUpPush(api);
+  }, [onboarded, api]);
+  if (step && !onboarded) return <Redirect href={step} />;
   return (
     <Tabs
       screenOptions={{

@@ -310,6 +310,66 @@
         ]
       }
     },
+    "/v1/me/push-token": {
+      "put": {
+        "operationId": "MeController_setPushToken",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 4096,
+                    "pattern": "^\\S+$"
+                  }
+                },
+                "required": [
+                  "token"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register this device's push token (informational notifications; SMS otherwise)",
+        "tags": [
+          "me"
+        ]
+      },
+      "delete": {
+        "operationId": "MeController_removePushToken",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Stop push notifications to this device (sign-out, or user's choice)",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/me/export": {
       "get": {
         "operationId": "AccountController_export",
@@ -350,6 +410,140 @@
         "summary": "Close the account (PIN). Needs a zero balance and nothing in flight; unlinks every source",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/v1/client-errors": {
+      "post": {
+        "operationId": "ClientErrorsController_report",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "stack": {
+                    "type": "string",
+                    "maxLength": 8000
+                  },
+                  "fatal": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "appVersion": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "android",
+                      "ios",
+                      "web"
+                    ]
+                  },
+                  "osVersion": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "route": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "installId": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "occurredAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "message",
+                  "fatal",
+                  "appVersion",
+                  "platform"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "summary": "Report an app crash or unhandled error (no personal data)",
+        "tags": [
+          "app"
+        ]
+      }
+    },
+    "/admin/v1/app-errors": {
+      "get": {
+        "operationId": "AdminClientErrorsController_groups",
+        "parameters": [
+          {
+            "name": "days",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "App errors grouped by cause, most frequent first",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/v1/app-errors/{fingerprint}": {
+      "get": {
+        "operationId": "AdminClientErrorsController_latest",
+        "parameters": [
+          {
+            "name": "fingerprint",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Latest occurrence of one error group, with its stack trace",
+        "tags": [
+          "admin"
         ]
       }
     },

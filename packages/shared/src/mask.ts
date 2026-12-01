@@ -27,3 +27,18 @@ export function maskAccount(account: string): string {
   const clean = account.replace(/\s/g, '');
   return clean.length <= 4 ? '****' : `${'*'.repeat(clean.length - 4)}${clean.slice(-4)}`;
 }
+
+/**
+ * Remove personal data and secrets from free text we did not write (e.g. app crash messages
+ * and stack traces): emails, long digit runs (phone, ID, account numbers), Zimbabwe-style ID
+ * numbers, bearer/JWT tokens and long opaque strings. Errs on the side of removing.
+ */
+export function scrubText(text: string): string {
+  return text
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]')
+    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[token]')
+    .replace(/\b(Bearer|Token)\s+\S+/gi, '$1 [token]')
+    .replace(/\b\d{2}-?\d{6,7}[A-Z]\d{2}\b/gi, '[id]')
+    .replace(/\+?\d[\d\s-]{6,}\d/g, '[number]')
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[redacted]');
+}

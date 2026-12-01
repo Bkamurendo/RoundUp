@@ -420,3 +420,25 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
       partner gets a small harness for its sandbox. Missing capabilities, such as no holder name or
       no transaction webhooks, are declared and reported, not hidden. CI runs the suites against
       the mock partners so the mock stays an honest stand-in.
+109.  **Push for updates, SMS for security (2026-12-01).** Informational messages go by push to
+      signed-in devices and fall back to SMS when there is no working token: invested, collection
+      failed, KYC result, withdrawal paid or failed. Security messages always go by SMS so they
+      reach the phone number: sign-in code, new device, PIN locked, account closed. Reasons: the
+      load test showed 100,000 SMS a week, and push is free. Push text shows on the lock screen,
+      so it never contains amounts or balances. Tokens are stored encrypted per device; a token
+      moves with the phone if another account signs in there; tokens the push service rejects are
+      dropped. Android uses the Expo push service (FCM underneath); `PUSH_ADAPTER=off` returns to
+      SMS only. **[confirm]** the SMS fallback for users who decline notifications (cost).
+110.  **Self-hosted crash reporting (2026-12-01).** App crashes and render errors are posted to
+      `POST /v1/client-errors`, instead of a third-party crash service, while the data-hosting
+      region is open (Q8). The app trims reports, and the server scrubs them again (emails, phone
+      and ID numbers, tokens). Install ids are stored only as keyed hashes. Reports are grouped in
+      the console (App errors), raise APP_CRASHES on a spike, and are deleted after 90 days.
+      Native crashes that kill the JavaScript runtime before it can report are not captured; a
+      native crash SDK (e.g. Sentry) can replace this once hosting is decided.
+111.  **Android release configuration (2026-12-01).** EAS build profiles `preview` (APK for device
+      tests) and `production` (app bundle to the Play internal track, auto-incremented version
+      code). The API address comes from EAS environments, not the repository. The manifest is
+      limited to camera, internet, notifications and vibrate: the location, contacts, audio,
+      overlay and legacy storage permissions that libraries add are removed. App backup is off
+      (tokens and cached balances must not land in cloud backups). `docs/RELEASE_ANDROID.md`.

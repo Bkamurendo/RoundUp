@@ -10,8 +10,10 @@ import {
 } from 'react';
 import { ApiClient } from './api-client';
 import { clearCache } from './cache';
+import { installCrashReporter } from './crash';
 import { nextStep, type Step } from './flow';
 import { tokenStore } from './storage';
+import { tearDownPush } from './push';
 import type { KycStatus, Me, Source } from './types';
 
 // Android emulator reaches the host machine at 10.0.2.2. Set EXPO_PUBLIC_API_URL for devices.
@@ -54,6 +56,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
     [],
   );
 
+  useEffect(() => installCrashReporter(api), [api]);
+
   const refresh = useCallback(async (): Promise<Step | null> => {
     if (!(await api.isSignedIn())) {
       setSignedIn(false);
@@ -91,6 +95,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
       await refresh();
     },
     signOut: async () => {
+      await tearDownPush(api);
       await api.signOut();
       await clearCache();
       setMe(null);

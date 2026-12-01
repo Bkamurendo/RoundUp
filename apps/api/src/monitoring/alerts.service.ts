@@ -30,6 +30,7 @@ export const ALERT_RULES = {
   WITHDRAWALS_DELAYED: { severity: 'warning', runbook: 'Console → Withdrawals' },
   TICKETS_OVERDUE: { severity: 'warning', runbook: 'Console → Tickets' },
   KYC_REVIEW_OVERDUE: { severity: 'warning', runbook: 'Console → KYC' },
+  APP_CRASHES: { severity: 'warning', runbook: 'Console → App errors' },
 } as const satisfies Record<string, { severity: Severity; runbook: string }>;
 export type AlertCode = keyof typeof ALERT_RULES;
 
@@ -219,7 +220,7 @@ export class AlertsService {
 
   /** Customer-facing service levels. */
   private async customers(now: Date): Promise<Alert[]> {
-    const [payoutsFailed, delayed, ticketsOverdue, kycOverdue] = await Promise.all([
+    const [payoutsFailed, delayed, ticketsOverdue, kycOverdue, crashes] = await Promise.all([
       this.prisma.withdrawal.count({ where: { status: 'FAILED', payoutCents: { not: null } } }),
       this.prisma.withdrawal.count({
         where: {
@@ -239,6 +240,9 @@ export class AlertsService {
           status: 'NEEDS_REVIEW',
           updatedAt: { lt: new Date(now.getTime() - KYC_REVIEW_HOURS * HOUR) },
         },
+      }),
+      this.prisma.clientError.count({
+        where: { fatal: true, receivedAt: { gte: new Date(now.getTime() - HOUR) } },
       }),
     ]);
     const out: Alert[] = [];
@@ -274,6 +278,8 @@ export class AlertsService {
           { waiting: kycOverdue },
         ),
       );
+    if (crashes > this.config.ALERT_CRASHES_PER_HOUR)
+      out.push(this.alert('APP_CRASHES', `${crashes} app crashes in the last hour`, { crashes }));
     return out;
   }
 }

@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { AppConfig } from '@roundup/shared';
 import { Queue, Worker } from 'bullmq';
+import { ClientErrorsService } from '../client-errors/client-errors.service.js';
 import { APP_CONFIG } from '../config.module.js';
 import { AlertNotifierService } from '../monitoring/alert-notifier.service.js';
 import { ReconciliationService } from '../reconciliation/reconciliation.service.js';
@@ -16,12 +17,14 @@ export const JOBS_QUEUE = 'platform-jobs';
 export const WEEKLY_SWEEP_SCHEDULER = 'weekly-sweep';
 export const DAILY_RECON_SCHEDULER = 'daily-reconciliation';
 export const ALERTS_SCHEDULER = 'alert-check';
+export const HOUSEKEEPING_SCHEDULER = 'housekeeping';
 
 /**
  * Platform schedules (BullMQ job schedulers, business time zone):
  * - weekly sweep on SWEEP_CRON (default Friday 09:00 Harare) — the batch is unique per week;
  * - daily reconciliation on RECON_CRON (default 06:30 Harare) — reports are unique per date;
- * - alert check on ALERT_CRON (default every 5 minutes) — docs/MONITORING.md.
+ * - alert check on ALERT_CRON (default every 5 minutes) — docs/MONITORING.md;
+ * - housekeeping daily at 03:15 (retention: app error reports older than 90 days).
  * Schedulers fire once per tick across all instances; an extra run is harmless either way.
  */
 @Injectable()
@@ -35,6 +38,7 @@ export class JobsSchedulerService implements OnModuleInit, OnApplicationShutdown
     private readonly sweep: SweepService,
     private readonly recon: ReconciliationService,
     private readonly alerts: AlertNotifierService,
+    private readonly clientErrors: ClientErrorsService,
   ) {}
 
   private connection() {
@@ -75,6 +79,11 @@ export class JobsSchedulerService implements OnModuleInit, OnApplicationShutdown
       { pattern: this.config.ALERT_CRON, tz: this.config.TZ_BUSINESS },
       { name: ALERTS_SCHEDULER, opts: { attempts: 1 } },
     );
+    await this.queue.upsertJobScheduler(
+      HOUSEKEEPING_SCHEDULER,
+      { pattern: '15 3 * * *', tz: this.config.TZ_BUSINESS },
+      { name: HOUSEKEEPING_SCHEDULER, opts: { attempts: 3 } },
+    );
     this.worker = new Worker(
       JOBS_QUEUE,
       async (job) => {
@@ -85,6 +94,9 @@ export class JobsSchedulerService implements OnModuleInit, OnApplicationShutdown
           await this.recon.runDaily(new Date());
         } else if (job.name === ALERTS_SCHEDULER) {
           await this.alerts.check(new Date());
+        } else if (job.name === HOUSEKEEPING_SCHEDULER) {
+          const pruned = await this.clientErrors.prune(new Date());
+          if (pruned) this.logger.log(`housekeeping: ${pruned} old app error reports removed`);
         }
       },
       { connection: this.connection(), prefix: this.config.QUEUE_PREFIX },

@@ -48,6 +48,7 @@ partner outage.
 | `WITHDRAWALS_DELAYED`    | warning  | A withdrawal is unpaid after `ALERT_WITHDRAWAL_HOURS` (48)                                                                                                                                                             | Console → Withdrawals |
 | `TICKETS_OVERDUE`        | warning  | A complaint hasn't been acknowledged within 24 h                                                                                                                                                                       | Console → Tickets     |
 | `KYC_REVIEW_OVERDUE`     | warning  | A KYC case has waited for manual review for 48+ hours                                                                                                                                                                  | Console → KYC         |
+| `APP_CRASHES`            | warning  | More than `ALERT_CRASHES_PER_HOUR` (20) app crashes in the last hour                                                                                                                                                   | Console → App errors  |
 
 ## Metrics
 
@@ -57,6 +58,13 @@ partner outage.
 | `roundup_queue_messages`                | `queue` (outbox, webhooks), `status` | Partner calls and webhooks waiting or failed                |
 | `roundup_http_request_duration_seconds` | `method`, `route`, `status`          | Request latency (route templates, never raw paths with ids) |
 | `roundup_process_*`, `roundup_nodejs_*` |                                      | CPU, memory, event loop lag, garbage collection             |
+
+## App errors
+
+The mobile app reports crashes and screens that fail to render to `POST /v1/client-errors`,
+scrubbed of personal data on the phone and again on the server. Console → **App errors** groups
+them by cause, with counts, affected installs, app versions and the latest stack trace. Reports
+are deleted after 90 days (daily housekeeping job).
 
 ## Backups and the restore drill
 

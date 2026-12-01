@@ -17,6 +17,7 @@ export default async function ConsoleLayout({ children }: { children: ReactNode 
     ['/aml', 'AML alerts', can.viewAml(me.role)],
     ['/withdrawals', 'Withdrawals', true],
     ['/tickets', 'Tickets', true],
+    ['/app-errors', 'App errors', true],
     ['/audit', 'Audit log', can.audit(me.role)],
   ];
   return (
