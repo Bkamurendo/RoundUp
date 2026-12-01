@@ -1,0 +1,56 @@
+# Prometheus alerting rules for the RoundUp API (docs/MONITORING.md).
+# Scrape: GET /metrics with "Authorization: Bearer $METRICS_TOKEN".
+# The platform's own rules (sweep, partner queues, reconciliation, customer service levels) are
+# evaluated in the API and exported as roundup_alert_active; the API also posts them to
+# ALERT_WEBHOOK_URL itself, so use either this file or the webhook for those, not both.
+groups:
+  - name: roundup-platform
+    rules:
+      - alert: RoundUpPlatformAlert
+        expr: max by (code, severity) (roundup_alert_active) == 1
+        for: 5m
+        labels:
+          severity: '{{ $labels.severity }}'
+        annotations:
+          summary: 'RoundUp alert {{ $labels.code }} is firing'
+          runbook: 'docs/RUNBOOKS.md (see docs/MONITORING.md for the section per alert code)'
+
+  - name: roundup-api
+    rules:
+      - alert: RoundUpApiDown
+        expr: up{job="roundup-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'RoundUp API instance {{ $labels.instance }} is not responding'
+
+      - alert: RoundUpApiErrors
+        expr: |
+          sum(rate(roundup_http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(roundup_http_request_duration_seconds_count[5m])), 1e-9) > 0.02
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'More than 2% of API requests are failing (5xx)'
+
+      - alert: RoundUpApiSlow
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(roundup_http_request_duration_seconds_bucket{route!~".*webhooks.*"}[5m]))
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: '95th percentile API latency is above 1 second'
+
+      - alert: RoundUpPartnerQueueGrowing
+        expr: roundup_queue_messages{queue="outbox",status="PENDING"} > 1000
+          and delta(roundup_queue_messages{queue="outbox",status="PENDING"}[30m]) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Partner calls are piling up (possible partner outage outside sweep time)'

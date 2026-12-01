@@ -58,7 +58,11 @@ Amounts in responses: `amountCents` (integer) and `amountDisplay` (string, e.g. 
 Users, KYC queue/decisions, batches (list, detail, retry with reason), reconciliation reports,
 AML alerts, audit log, tickets. Every admin write is audited.
 Ops queues: `GET /ops/queues` (waiting/failed partner calls and webhooks), `POST /ops/requeue`
-(OPS; reason) retries everything that failed after an outage.
+(OPS; reason) retries everything that failed after an outage. `GET /ops/alerts`: alerts firing now, with runbooks.
+
+## Monitoring
+`GET /metrics` (no `/v1` prefix): Prometheus metrics; disabled unless `METRICS_TOKEN` is set,
+then requires `Authorization: Bearer <token>`. See `docs/MONITORING.md`.
 
 ## Generated reference
 

@@ -14,6 +14,14 @@ interface Overview {
   webhooksFailed: number;
 }
 
+interface ActiveAlert {
+  code: string;
+  severity: 'critical' | 'warning';
+  summary: string;
+  runbook: string;
+  since: string | null;
+}
+
 interface Queues {
   outbox: { pending: number; failed: number; oldestPendingAt: string | null };
   webhooks: { failed: number; waiting: number };
@@ -25,9 +33,10 @@ export default async function OverviewPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const [o, q] = await Promise.all([
+  const [o, q, a] = await Promise.all([
     apiGet<Overview>('/admin/v1/overview'),
     apiGet<Queues>('/admin/v1/ops/queues'),
+    apiGet<{ alerts: ActiveAlert[] }>('/admin/v1/ops/alerts'),
   ]);
   const deadLetters = o.outboxFailed + o.webhooksFailed;
   const tiles: [string, number, string, boolean][] = [
@@ -47,6 +56,20 @@ export default async function OverviewPage({
   return (
     <>
       <h1>Overview</h1>
+      {a.alerts.length ? (
+        <div className="alerts" data-testid="alerts">
+          {a.alerts.map((al) => (
+            <p key={al.code} className={`alert-line ${al.severity}`}>
+              <strong>{al.severity === 'critical' ? 'Critical' : 'Warning'}:</strong> {al.summary}
+              <span className="muted"> · runbook: {al.runbook}</span>
+            </p>
+          ))}
+        </div>
+      ) : (
+        <p className="muted" data-testid="alerts">
+          No alerts.
+        </p>
+      )}
       <div className="tiles">
         {tiles.map(([label, n, href, alert]) => (
           <Link key={label} href={href} className={`tile${alert ? ' alert' : ''}`}>

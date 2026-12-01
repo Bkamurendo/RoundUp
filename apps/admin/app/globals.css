@@ -295,3 +295,15 @@ dd {
     min-width: 0;
   }
 }
+.alerts {
+  margin-bottom: 16px;
+}
+.alert-line {
+  margin: 4px 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--warn);
+  background: var(--panel);
+}
+.alert-line.critical {
+  border-left-color: var(--bad);
+}

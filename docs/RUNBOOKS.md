@@ -179,14 +179,16 @@ balance directly.
   After every `pnpm db:migrate`, run `scripts/db-app-role.sh` (it re-grants privileges on new
   tables). The runtime role cannot update or delete the audit log or the ledger, and cannot
   change the schema.
-- **Backups** must be encrypted, with the keys held separately from the backup storage.
-  **[confirm]** the provider and region (Q8). **Restore drill** before the pilot, then quarterly:
-  1. Restore the latest backup into an empty database.
-  2. Run reconciliation against it.
-  3. Check every journal balances:
-     `SELECT journal_id FROM journal_entries GROUP BY journal_id HAVING sum(amount) <> 0` → no
-     rows.
-  4. Record the time taken.
+- **Backups** use `scripts/backup.sh backup`. It is age-encrypted to a public key, so the backup
+  host can't read its own backups; the private key is kept elsewhere. **[confirm]** the
+  provider, region (Q8) and retention period.
+- **Restore drill** before the pilot, then quarterly: `scripts/backup.sh drill` (see
+  `docs/MONITORING.md`). It restores into a scratch database, checks that every journal
+  balances, that migrations are complete and that the append-only protections are in place,
+  reports the restore time and data-loss window, then drops the scratch database. Record the
+  output.
+- **Alerts** reach ops through `ALERT_WEBHOOK_URL`; each alert names its runbook section
+  (`docs/MONITORING.md`).
 - **Secrets:** `DATA_ENCRYPTION_KEY`, the JWT secrets and `WEBHOOK_SHARED_SECRET` live in the
   secret manager, never in the repository; CI scans for secrets. Losing `DATA_ENCRYPTION_KEY`
   makes phone and ID numbers unreadable: keep an escrowed copy.

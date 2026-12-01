@@ -17,6 +17,8 @@ declare module 'vitest' {
     redisUrl: string;
     /** A second, separate database for tests that act on *all* users (e.g. the weekly sweep). */
     isolatedDatabaseUrl: string;
+    /** A third database for monitoring tests, whose alerts read global state. */
+    monitoringDatabaseUrl: string;
   }
 }
 
@@ -114,7 +116,10 @@ export default async function setup(project: TestProject): Promise<() => Promise
   const isolated = new URL(databaseUrl);
   isolated.pathname = `${isolated.pathname}_isolated`;
   const isolatedDatabaseUrl = isolated.toString();
-  for (const url of [databaseUrl, isolatedDatabaseUrl]) {
+  const monitoring = new URL(databaseUrl);
+  monitoring.pathname = `${monitoring.pathname}_monitoring`;
+  const monitoringDatabaseUrl = monitoring.toString();
+  for (const url of [databaseUrl, isolatedDatabaseUrl, monitoringDatabaseUrl]) {
     await ensureDatabase(url);
     execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
       cwd: resolve(__dirname, '..'),
@@ -129,5 +134,6 @@ export default async function setup(project: TestProject): Promise<() => Promise
   project.provide('databaseUrl', databaseUrl);
   project.provide('redisUrl', redisUrl);
   project.provide('isolatedDatabaseUrl', isolatedDatabaseUrl);
+  project.provide('monitoringDatabaseUrl', monitoringDatabaseUrl);
   return stop;
 }

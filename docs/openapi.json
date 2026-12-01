@@ -2254,6 +2254,26 @@
         ]
       }
     },
+    "/admin/v1/ops/alerts": {
+      "get": {
+        "operationId": "AdminOpsController_activeAlerts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Alerts firing now, with the runbook for each (docs/MONITORING.md)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/v1/ops/queues": {
       "get": {
         "operationId": "AdminOpsController_queues",

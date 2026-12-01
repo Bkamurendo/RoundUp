@@ -94,6 +94,22 @@ export const envSchema = z
     WEBHOOK_CONCURRENCY: intFromEnv(1).default(16),
     NOTIFY_CONCURRENCY: intFromEnv(1).default(10),
 
+    // Monitoring (docs/MONITORING.md).
+    LOG_FORMAT: z.enum(['text', 'json']).default('text'),
+    /** Bearer token for GET /metrics (Prometheus). Empty = endpoint disabled. */
+    METRICS_TOKEN: z.string().default(''),
+    /** Where alerts are posted (Slack/Teams-compatible JSON). Empty = alerts are only logged. */
+    ALERT_WEBHOOK_URL: z.union([z.url(), z.literal('')]).default(''),
+    ALERT_CRON: z.string().default('*/5 * * * *'),
+    ALERT_REPEAT_HOURS: intFromEnv(1).default(4),
+    /** Hours after SWEEP_CRON by which the batch should have collected and ordered. */
+    ALERT_SWEEP_HOURS: intFromEnv(1).default(6),
+    /** Partner calls / webhooks waiting longer than this raise a backlog alert. */
+    ALERT_BACKLOG_MINUTES: intFromEnv(1).default(15),
+    ALERT_RECON_MAX_AGE_HOURS: intFromEnv(1).default(26),
+    /** Withdrawals not paid after this long (the stated service level is 1 working day). */
+    ALERT_WITHDRAWAL_HOURS: intFromEnv(1).default(48),
+
     // Fund (Phase 1: one fund). Empty = the earliest active fund in the database.
     FUND_ID: z.union([z.uuid(), z.literal('')]).default(''),
     FUND_DOCUMENTS_URL: z.url().default('https://example.invalid/fund-documents'),

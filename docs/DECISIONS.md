@@ -404,3 +404,13 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
       Overview shows waiting and failed counts. `POST /admin/v1/ops/requeue` (OPS, reason, audited)
       puts them back; this is safe because handlers are idempotent and partner calls reuse their
       idempotency keys (`docs/RUNBOOKS.md`).
+106.  **Alerting lives in the API (2026-12-01).** The hosting and monitoring stack isn't chosen
+      yet, so the platform evaluates its own alert rules (13 rules: sweep, partner queues,
+      reconciliation, customer service levels) and posts to a webhook. That works with Slack,
+      Teams or a pager with no other infrastructure. The same rules are exported to Prometheus
+      (`/metrics`, token-protected) for when a stack exists. Rules fire only when someone must act:
+      e.g. a batch waiting for its scheduled 24 h retries is normal. Alert payloads carry counts and
+      ids only. **[confirm]** the ops channel or paging tool and who is on call.
+107.  **Backups are encrypted with age to a public key (2026-12-01).** The machine that takes
+      backups can't decrypt them; the private key is only needed for restores. The restore drill is
+      a script that checks ledger integrity, so it gets run rather than skipped.

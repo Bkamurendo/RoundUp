@@ -8,17 +8,20 @@ import {
 import type { AppConfig } from '@roundup/shared';
 import { Queue, Worker } from 'bullmq';
 import { APP_CONFIG } from '../config.module.js';
+import { AlertNotifierService } from '../monitoring/alert-notifier.service.js';
 import { ReconciliationService } from '../reconciliation/reconciliation.service.js';
 import { SweepService } from '../sweep/sweep.service.js';
 
 export const JOBS_QUEUE = 'platform-jobs';
 export const WEEKLY_SWEEP_SCHEDULER = 'weekly-sweep';
 export const DAILY_RECON_SCHEDULER = 'daily-reconciliation';
+export const ALERTS_SCHEDULER = 'alert-check';
 
 /**
  * Platform schedules (BullMQ job schedulers, business time zone):
  * - weekly sweep on SWEEP_CRON (default Friday 09:00 Harare) — the batch is unique per week;
- * - daily reconciliation on RECON_CRON (default 06:30 Harare) — reports are unique per date.
+ * - daily reconciliation on RECON_CRON (default 06:30 Harare) — reports are unique per date;
+ * - alert check on ALERT_CRON (default every 5 minutes) — docs/MONITORING.md.
  * Schedulers fire once per tick across all instances; an extra run is harmless either way.
  */
 @Injectable()
@@ -31,6 +34,7 @@ export class JobsSchedulerService implements OnModuleInit, OnApplicationShutdown
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly sweep: SweepService,
     private readonly recon: ReconciliationService,
+    private readonly alerts: AlertNotifierService,
   ) {}
 
   private connection() {
@@ -66,6 +70,11 @@ export class JobsSchedulerService implements OnModuleInit, OnApplicationShutdown
         opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } },
       },
     );
+    await this.queue.upsertJobScheduler(
+      ALERTS_SCHEDULER,
+      { pattern: this.config.ALERT_CRON, tz: this.config.TZ_BUSINESS },
+      { name: ALERTS_SCHEDULER, opts: { attempts: 1 } },
+    );
     this.worker = new Worker(
       JOBS_QUEUE,
       async (job) => {
@@ -74,6 +83,8 @@ export class JobsSchedulerService implements OnModuleInit, OnApplicationShutdown
           this.logger.log(`weekly sweep ${batch.weekKey}: ${batch.status}`);
         } else if (job.name === DAILY_RECON_SCHEDULER) {
           await this.recon.runDaily(new Date());
+        } else if (job.name === ALERTS_SCHEDULER) {
+          await this.alerts.check(new Date());
         }
       },
       { connection: this.connection(), prefix: this.config.QUEUE_PREFIX },

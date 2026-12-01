@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { type INestApplication, RequestMethod } from '@nestjs/common';
+import { ConsoleLogger, type INestApplication, RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
@@ -7,6 +7,7 @@ import { type AppConfig, loadConfig } from '@roundup/shared';
 import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
 import { securityHeaders } from './common/security-headers.js';
+import { MetricsService } from './monitoring/metrics.service.js';
 
 /** Apply global settings shared by the server, tests and the OpenAPI generator. */
 export function configureApp(app: INestApplication, config: AppConfig): void {
@@ -15,18 +16,28 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
   // HSTS only where TLS terminates in front of us (staging/production).
   app.use(securityHeaders({ hsts: ['staging', 'production'].includes(config.NODE_ENV) }));
   // Admin routes carry their own /admin/v1 prefix (docs/API.md).
-  app.setGlobalPrefix('v1', { exclude: [{ path: 'admin/v1/{*path}', method: RequestMethod.ALL }] });
+  app.setGlobalPrefix('v1', {
+    exclude: [
+      { path: 'admin/v1/{*path}', method: RequestMethod.ALL },
+      { path: 'metrics', method: RequestMethod.GET },
+    ],
+  });
+  app.use(app.get(MetricsService).middleware());
   app.useGlobalFilters(new HttpExceptionFilter());
   app.enableShutdownHooks();
 }
 
 export async function createApp(config?: AppConfig): Promise<NestExpressApplication> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), {
-    logger: ['error', 'warn', 'log'],
+  const cfg = config ?? loadConfig();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(cfg), {
+    // JSON lines in production (LOG_FORMAT=json) for the log pipeline; messages are masked.
+    logger: new ConsoleLogger({
+      json: cfg.LOG_FORMAT === 'json',
+      logLevels: ['error', 'warn', 'log'],
+    }),
     rawBody: true, // webhook signatures are computed over the exact bytes received
   });
   app.set('trust proxy', 'loopback');
-  const cfg = config ?? loadConfig();
   const origins = cfg.CORS_ORIGINS.split(',')
     .map((o) => o.trim())
     .filter(Boolean);

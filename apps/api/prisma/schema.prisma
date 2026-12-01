@@ -821,3 +821,21 @@ model ReconciliationBreak {
   @@index([status])
   @@map("reconciliation_breaks")
 }
+
+// ---------- Monitoring ----------
+
+/// One row per alert rule: whether it is firing and when ops were last told (docs/MONITORING.md).
+model OpsAlert {
+  code           String    @id
+  severity       String
+  summary        String
+  /// Counts and ids only, never personal data.
+  details        Json      @default("{}")
+  active         Boolean   @default(true)
+  firstSeenAt    DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz
+  lastNotifiedAt DateTime? @map("last_notified_at") @db.Timestamptz
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz
+
+  @@map("ops_alerts")
+}
