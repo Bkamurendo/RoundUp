@@ -547,6 +547,36 @@
         ]
       }
     },
+    "/admin/v1/pilot": {
+      "get": {
+        "operationId": "PilotController_report",
+        "parameters": [
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "description": "0 = since launch (default)",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pilot success metrics (aggregates only; docs/PILOT_METRICS.md)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/kyc/uploads": {
       "post": {
         "operationId": "KycController_upload",

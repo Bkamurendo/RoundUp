@@ -55,3 +55,50 @@ export function businessMonthStart(instant: Date, timeZone: string = BUSINESS_TZ
   const offset = utcOffsetMinutes(new Date(localMidnightAsUtc), timeZone);
   return new Date(localMidnightAsUtc - offset * 60_000);
 }
+
+/** The instant local midnight begins on `date` (YYYY-MM-DD) in `timeZone`. */
+export function localMidnight(date: string, timeZone: string = BUSINESS_TZ): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) throw new DomainError('INVALID_DATE', 'dates must be YYYY-MM-DD');
+  const asUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return new Date(asUtc - utcOffsetMinutes(new Date(asUtc), timeZone) * 60_000);
+}
+
+function nextDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+/** Monday–Friday and not a listed public holiday (YYYY-MM-DD). */
+export function isWorkingDay(date: string, holidays: ReadonlySet<string> = new Set()): boolean {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return dow !== 0 && dow !== 6 && !holidays.has(date);
+}
+
+/**
+ * When something requested at `start` is due if it must happen within `days` working days
+ * (e.g. "withdrawals paid within 1 working day", "complaints acknowledged within 1 working
+ * day"). A request on a working day is due at the same local time `days` working days later;
+ * one made on a weekend or holiday is due at the end of the `days`-th working day after it.
+ * OPEN-QUESTION: public holidays are configured (PUBLIC_HOLIDAYS), not looked up.
+ */
+export function workingDayDeadline(
+  start: Date,
+  days: number,
+  opts: { timeZone?: string; holidays?: ReadonlySet<string> } = {},
+): Date {
+  if (!Number.isInteger(days) || days < 1)
+    throw new DomainError('INVALID_AMOUNT', 'days must be a positive integer');
+  const tz = opts.timeZone ?? BUSINESS_TZ;
+  const holidays = opts.holidays ?? new Set<string>();
+  const startDate = businessDate(start, tz);
+  let date = startDate;
+  for (let n = 0; n < days;) {
+    date = nextDate(date);
+    if (isWorkingDay(date, holidays)) n += 1;
+  }
+  if (!isWorkingDay(startDate, holidays)) return localMidnight(nextDate(date), tz);
+  const timeOfDay = start.getTime() - localMidnight(startDate, tz).getTime();
+  return new Date(localMidnight(date, tz).getTime() + timeOfDay);
+}

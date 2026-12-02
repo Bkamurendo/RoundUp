@@ -442,3 +442,12 @@ DEFERRED` constraint trigger rejects any transaction leaving a journal unbalance
       limited to camera, internet, notifications and vibrate: the location, contacts, audio,
       overlay and legacy storage permissions that libraries add are removed. App backup is off
       (tokens and cached balances must not land in cloud backups). `docs/RELEASE_ANDROID.md`.
+112.  **Pilot metrics from operational data, aggregates only (2026-12-02).** The PRD's success
+      metrics are computed from the platform's own tables, with no analytics SDK in the app and
+      no new tracking. Definitions are in `docs/PILOT_METRICS.md`, as executable SQL in
+      `PilotMetricsService` and tested against a hand-calculated data set:
+      - "active" means round-ups were collected in the previous 4 weeks;
+      - "3 months" is 13 weeks;
+      - "1 working day" skips weekends and configured public holidays;
+      - the cost per transaction uses configured unit costs until fees are agreed.
+        **[confirm]** these definitions with the product owner before the first pilot report.

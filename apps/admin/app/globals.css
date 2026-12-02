@@ -315,3 +315,18 @@ dd {
   padding: 12px;
   overflow-x: auto;
 }
+.bar-cell {
+  width: 30%;
+}
+.bar {
+  display: block;
+  height: 10px;
+  background: var(--line);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}

@@ -312,6 +312,15 @@ async function main() {
       .locator('.tile', { hasText: 'Open reconciliation breaks' })
       .innerText()) as string;
     if (!/^\s*[1-9]/.test(tile)) throw new Error(`overview tile shows no open break: ${tile}`);
+
+    // Pilot metrics: the investor above shows up in the funnel and the sweep.
+    await page.goto(`${CONSOLE}/pilot`);
+    const funnel = await page.locator('[data-testid=pilot-funnel]').innerText();
+    if (!/First round-ups collected\s+[1-9]/.test(funnel))
+      throw new Error(`pilot funnel shows no investor: ${funnel}`);
+    const pilotShot = SHOT.replace(/[^/]+$/, 'pilot-metrics.png');
+    await page.screenshot({ path: pilotShot, fullPage: true });
+    log(`PASS — pilot metrics page; screenshot: ${pilotShot}`);
   } finally {
     await browser.close();
   }

@@ -19,6 +19,8 @@ declare module 'vitest' {
     isolatedDatabaseUrl: string;
     /** A third database for monitoring tests, whose alerts read global state. */
     monitoringDatabaseUrl: string;
+    /** A fourth database for pilot metrics tests (they count every user). */
+    analyticsDatabaseUrl: string;
   }
 }
 
@@ -119,7 +121,15 @@ export default async function setup(project: TestProject): Promise<() => Promise
   const monitoring = new URL(databaseUrl);
   monitoring.pathname = `${monitoring.pathname}_monitoring`;
   const monitoringDatabaseUrl = monitoring.toString();
-  for (const url of [databaseUrl, isolatedDatabaseUrl, monitoringDatabaseUrl]) {
+  const analytics = new URL(databaseUrl);
+  analytics.pathname = `${analytics.pathname}_analytics`;
+  const analyticsDatabaseUrl = analytics.toString();
+  for (const url of [
+    databaseUrl,
+    isolatedDatabaseUrl,
+    monitoringDatabaseUrl,
+    analyticsDatabaseUrl,
+  ]) {
     await ensureDatabase(url);
     execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
       cwd: resolve(__dirname, '..'),
@@ -135,5 +145,6 @@ export default async function setup(project: TestProject): Promise<() => Promise
   project.provide('redisUrl', redisUrl);
   project.provide('isolatedDatabaseUrl', isolatedDatabaseUrl);
   project.provide('monitoringDatabaseUrl', monitoringDatabaseUrl);
+  project.provide('analyticsDatabaseUrl', analyticsDatabaseUrl);
   return stop;
 }

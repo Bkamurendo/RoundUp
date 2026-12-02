@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { businessDate, weekKey } from './calendar.js';
+import {
+  businessDate,
+  isWorkingDay,
+  localMidnight,
+  weekKey,
+  workingDayDeadline,
+} from './calendar.js';
 import {
   ageOn,
   canInvest,
@@ -114,5 +120,41 @@ describe('compareNames (payment source holder vs KYC name)', () => {
     expect(compareNames('Tendai Moyo', '  ')).toBe('UNVERIFIED');
     expect(compareNames('Tendai Moyo', '1234')).toBe('UNVERIFIED');
     expect(compareNames('', 'Tendai Moyo')).toBe('UNVERIFIED');
+  });
+});
+
+describe('workingDayDeadline (Harare, UTC+2)', () => {
+  const at = (iso: string) => new Date(iso);
+  it('a weekday request is due at the same time the next working day', () => {
+    // Tue 10:00 → Wed 10:00
+    expect(workingDayDeadline(at('2026-12-01T08:00:00Z'), 1).toISOString()).toBe(
+      '2026-12-02T08:00:00.000Z',
+    );
+    // Fri 16:00 → Mon 16:00
+    expect(workingDayDeadline(at('2026-12-04T14:00:00Z'), 1).toISOString()).toBe(
+      '2026-12-07T14:00:00.000Z',
+    );
+  });
+  it('a weekend request is due at the end of the next working day', () => {
+    // Sat → end of Mon (Tue 00:00 Harare)
+    expect(workingDayDeadline(at('2026-12-05T09:00:00Z'), 1).toISOString()).toBe(
+      '2026-12-07T22:00:00.000Z',
+    );
+  });
+  it('skips configured public holidays', () => {
+    // Thu 24 Dec 10:00, Christmas + Boxing Day weekend → Mon 28 Dec 10:00
+    const holidays = new Set(['2026-12-25']);
+    expect(workingDayDeadline(at('2026-12-24T08:00:00Z'), 1, { holidays }).toISOString()).toBe(
+      '2026-12-28T08:00:00.000Z',
+    );
+    expect(isWorkingDay('2026-12-25', holidays)).toBe(false);
+    expect(isWorkingDay('2026-12-28', holidays)).toBe(true);
+  });
+  it('counts several working days and rejects nonsense', () => {
+    expect(workingDayDeadline(at('2026-12-04T14:00:00Z'), 3).toISOString()).toBe(
+      '2026-12-09T14:00:00.000Z',
+    );
+    expect(() => workingDayDeadline(at('2026-12-04T14:00:00Z'), 0)).toThrow();
+    expect(() => localMidnight('2026/12/04')).toThrow();
   });
 });

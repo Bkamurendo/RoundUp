@@ -302,6 +302,14 @@ and are operational:
   - **Store builds:** EAS build profiles and a trimmed Android manifest.
   - **`docs/RELEASE_ANDROID.md`:** Play setup, the data safety answers and the device test
     checklist.
+- **Pilot metrics** (`docs/PILOT_METRICS.md`): the PRD's six success metrics in the console.
+  They are aggregates only, computed from existing data and tested against hand-calculated
+  numbers:
+  - onboarding funnel and retention by sign-up month;
+  - weekly sweep average;
+  - withdrawals paid within 1 working day;
+  - cost per sweep transaction;
+  - complaints per 1,000 users.
 - **Not done:** production container images and a deploy pipeline. They need the hosting
   decision (Q8); Docker isn't available in this environment.
 

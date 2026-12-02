@@ -15,6 +15,7 @@ import { InfraModule } from './infra/infra.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { KycModule } from './kyc/kyc.module.js';
 import { MonitoringModule } from './monitoring/monitoring.module.js';
+import { PilotModule } from './pilot/pilot.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { OutboxModule } from './outbox/outbox.module.js';
 import { RoundUpsModule } from './roundups/roundups.module.js';
@@ -45,6 +46,7 @@ export class AppModule {
         UsersModule,
         AccountModule,
         ClientErrorsModule,
+        PilotModule,
         KycModule,
         SourcesModule,
         RoundUpsModule,

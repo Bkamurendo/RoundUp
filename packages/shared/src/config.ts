@@ -120,6 +120,21 @@ export const envSchema = z
     /** App crashes (fatal errors) in the last hour above this raise APP_CRASHES. */
     ALERT_CRASHES_PER_HOUR: intFromEnv(1).default(20),
 
+    // Pilot metrics (docs/PILOT_METRICS.md).
+    /** Public holidays (YYYY-MM-DD, comma-separated) for "within 1 working day" measures.
+     *  OPEN-QUESTION: confirm the list each year (Zimbabwe public holidays). */
+    PUBLIC_HOLIDAYS: z
+      .string()
+      .default('')
+      .refine((v) => v.split(',').every((d) => !d.trim() || /^\d{4}-\d{2}-\d{2}$/.test(d.trim())), {
+        message: 'PUBLIC_HOLIDAYS must be YYYY-MM-DD dates separated by commas',
+      }),
+    /** Unit costs in US dollars for "cost per sweep transaction" (OPEN-QUESTION Q6/Q9). Empty =
+     *  not yet known; the dashboard then shows counts only. */
+    COST_PER_DEBIT_USD: z.union([z.string().regex(/^\d+(\.\d{1,6})?$/), z.literal('')]).default(''),
+    COST_PER_SMS_USD: z.union([z.string().regex(/^\d+(\.\d{1,6})?$/), z.literal('')]).default(''),
+    COST_PER_PUSH_USD: z.union([z.string().regex(/^\d+(\.\d{1,6})?$/), z.literal('')]).default(''),
+
     // Fund (Phase 1: one fund). Empty = the earliest active fund in the database.
     FUND_ID: z.union([z.uuid(), z.literal('')]).default(''),
     FUND_DOCUMENTS_URL: z.url().default('https://example.invalid/fund-documents'),

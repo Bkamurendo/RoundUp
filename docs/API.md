@@ -62,7 +62,8 @@ Users, KYC queue/decisions, batches (list, detail, retry with reason), reconcili
 AML alerts, audit log, tickets. Every admin write is audited.
 Ops queues: `GET /ops/queues` (waiting/failed partner calls and webhooks), `POST /ops/requeue`
 (OPS; reason) retries everything that failed after an outage. `GET /ops/alerts`: alerts firing now, with runbooks. `GET /app-errors`, `GET /app-errors/{fingerprint}`: app
-crash reports grouped by cause.
+crash reports grouped by cause. `GET /pilot?days=`: pilot success metrics (aggregates only;
+`docs/PILOT_METRICS.md`).
 
 ## Monitoring
 `GET /metrics` (no `/v1` prefix): Prometheus metrics; disabled unless `METRICS_TOKEN` is set,
